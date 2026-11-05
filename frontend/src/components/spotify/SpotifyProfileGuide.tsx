@@ -1,12 +1,12 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
+import guideUrl from '../../assets/spotify/spotify-profile-guide.png';
 
 const steps = [
   { title: 'Xem hồ sơ', text: 'Mở Spotify, nhấn ảnh đại diện ở góc trên bên trái rồi chọn Xem hồ sơ.' },
   { title: 'Nhấn biểu tượng chia sẻ', text: 'Trong trang hồ sơ, nhấn nút chia sẻ cạnh nút Chỉnh sửa (hình ô vuông có mũi tên hướng lên).' },
   { title: 'Sao chép đường liên kết', text: 'Chọn Sao chép đường liên kết, quay lại website và dán vào ô liên kết hồ sơ ở trên.' },
 ];
-const guideUrl = '/guides/spotify-profile-guide.png';
 
 export const SpotifyProfileGuide: React.FC = () => (
   <section aria-labelledby="spotify-guide-title" className="overflow-hidden rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-4 sm:p-5">
