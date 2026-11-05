@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_DESCRIPTION } from '../../utils/manualLocket';
+import { SPOTIFY_DESCRIPTION, formatSpotifyDuration } from '../../utils/spotify';
 import { PlanItem } from '../../types/api';
 import {
   Apple,
@@ -32,6 +34,10 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
 }) => {
   const [activeModalPlan, setActiveModalPlan] = useState<PlanItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [serviceFilter, setServiceFilter] = useState<'all' | 'locket' | 'spotify' | 'manual_locket'>('all');
+  const matchesFilter = (p: PlanItem) => serviceFilter === 'all'
+    || (serviceFilter === 'manual_locket' ? p.activation_provider === 'manual_locket'
+      : (p.service_type || 'locket') === serviceFilter && p.activation_provider !== 'manual_locket');
 
   const handleOpenPlanDetails = (plan: PlanItem) => {
     setActiveModalPlan(plan);
@@ -84,7 +90,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
           <AlertCircle className="h-7 w-7" />
         </div>
         <h3 className="text-base font-bold text-zinc-900 dark:text-white">
-          Hiện chưa có gói Locket Gold khả dụng.
+          Hiện chưa có gói dịch vụ khả dụng.
         </h3>
         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
           Quản trị viên đang cập nhật bảng giá và gói dịch vụ mới. Vui lòng quay lại sau ít phút.
@@ -95,8 +101,16 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
 
   return (
     <>
+      <div className="mb-4 flex flex-wrap gap-2" aria-label="Lọc dịch vụ">
+        {([['all', 'Tất cả'], ['locket', 'Locket Gold'], ['manual_locket', MANUAL_LOCKET_NAME], ['spotify', 'Spotify Premium']] as const).map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={serviceFilter === value}
+            onClick={() => setServiceFilter(value)}
+            className={`rounded-full px-4 py-2 text-xs font-bold ${serviceFilter === value ? 'bg-emerald-600 text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'}`}>{label}</button>
+        ))}
+      </div>
+      {!plans.some(matchesFilter) && <p className="py-6 text-sm text-zinc-500">Chưa có gói dịch vụ trong danh mục này.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4 items-stretch">
-        {plans.map((plan) => {
+        {plans.filter(matchesFilter).map((plan) => {
           const isSelected = selectedPlanId === plan.id;
           const isOutOfStock = plan.inventory_status === 'out_of_stock';
           const isPopular = Boolean(plan.is_popular);
@@ -132,7 +146,9 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                 <div className="flex items-center justify-between gap-1.5 mb-3 min-h-[24px]">
                   {/* Platform Badge */}
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {plan.supported_platforms === 'all' && (
+                    {plan.activation_provider === 'manual_locket' && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">Photobooth & Spotify Premium · Admin xử lý</span>}
+                    {plan.service_type === 'spotify' && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Spotify Premium</span>}
+                    {plan.service_type !== 'spotify' && plan.supported_platforms === 'all' && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
                         <Apple className="h-3 w-3" />
                         <span>+</span>
@@ -140,13 +156,13 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                         <span>iOS & Android</span>
                       </span>
                     )}
-                    {plan.supported_platforms === 'ios' && (
+                    {plan.service_type !== 'spotify' && plan.supported_platforms === 'ios' && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 dark:border-sky-900/60 bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
                         <Apple className="h-3 w-3" />
                         <span>Chỉ iOS</span>
                       </span>
                     )}
-                    {plan.supported_platforms === 'android' && (
+                    {plan.service_type !== 'spotify' && plan.supported_platforms === 'android' && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                         <Smartphone className="h-3 w-3" />
                         <span>Chỉ Android</span>
@@ -186,7 +202,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                     </p>
                   ) : (
                     <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500 italic line-clamp-2 leading-relaxed min-h-[32px]">
-                      Gói Locket Gold chính hãng kèm bảo hành.
+                      {plan.activation_provider === 'manual_locket' ? MANUAL_LOCKET_DESCRIPTION : plan.service_type === 'spotify' ? SPOTIFY_DESCRIPTION : 'Gói Locket Gold chính hãng kèm bảo hành.'}
                     </p>
                   )}
                 </div>
@@ -206,7 +222,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                     </span>
                     <span className="text-zinc-400">·</span>
                     <span className="text-zinc-500 dark:text-zinc-400 font-medium">
-                      {formatDuration(plan.duration_days)}
+                      {plan.service_type === 'spotify' ? formatSpotifyDuration(plan) : formatDuration(plan.duration_days)}
                     </span>
                   </div>
                 </div>

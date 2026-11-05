@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
 import {
   Plus,
   Edit2,
@@ -21,6 +22,7 @@ import {
   deleteAdminPlan,
 } from '../../api/adminEndpoints';
 import type { AdminPlanItem } from '../../types/admin';
+import { formatSpotifyDuration } from '../../utils/spotify';
 
 const integerFormatter = new Intl.NumberFormat('vi-VN', {
   maximumFractionDigits: 0,
@@ -51,16 +53,18 @@ export const AdminPlans: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Form Fields
+  const [serviceType, setServiceType] = useState<'locket' | 'spotify'>('locket');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [shortDescription, setShortDescription] = useState('');
   const [durationDays, setDurationDays] = useState<number>(30);
+  const [durationUnit, setDurationUnit] = useState<'day' | 'month' | 'year'>('day');
   const [priceVnd, setPriceVnd] = useState<number>(50000);
   const [productId, setProductId] = useState('');
   const [supportedPlatforms, setSupportedPlatforms] = useState<'all' | 'ios' | 'android'>('all');
   const [iosFulfillmentMode, setIosFulfillmentMode] = useState<'auto_activation' | 'manual_contact' | 'disabled'>('auto_activation');
   const [androidFulfillmentMode, setAndroidFulfillmentMode] = useState<'apk_download' | 'manual_contact' | 'disabled'>('apk_download');
-  const [activationProvider, setActivationProvider] = useState<'legacy_locket' | 'lunakey'>('legacy_locket');
+  const [activationProvider, setActivationProvider] = useState<'legacy_locket' | 'lunakey' | 'manual_locket'>('legacy_locket');
   const [providerCategory, setProviderCategory] = useState<'1month' | '3month' | '6month' | 'yearly'>('1month');
   const [warrantyMonths, setWarrantyMonths] = useState<number>(0);
   const [warrantyPolicy, setWarrantyPolicy] = useState('');
@@ -111,11 +115,13 @@ export const AdminPlans: React.FC = () => {
   }, [pages]);
 
   const handleOpenCreate = () => {
+    setServiceType('locket');
     setEditingPlan(null);
     setName('');
     setSlug('');
     setShortDescription('');
     setDurationDays(30);
+    setDurationUnit('day');
     setPriceVnd(50000);
     setProductId('');
     setSupportedPlatforms('all');
@@ -135,11 +141,13 @@ export const AdminPlans: React.FC = () => {
   };
 
   const handleOpenEdit = (plan: AdminPlanItem) => {
+    setServiceType(plan.service_type || 'locket');
     setEditingPlan(plan);
     setName(plan.name);
     setSlug(plan.slug);
     setShortDescription(plan.short_description || '');
-    setDurationDays(plan.duration_days);
+    setDurationDays(plan.service_type === 'spotify' ? plan.duration_value || plan.duration_days : plan.duration_days);
+    setDurationUnit(plan.duration_unit || 'day');
     setPriceVnd(plan.price_vnd);
     setProductId(plan.product_id || '');
     setSupportedPlatforms(plan.supported_platforms);
@@ -179,17 +187,19 @@ export const AdminPlans: React.FC = () => {
       .filter(Boolean);
 
     const payload = {
+      service_type: serviceType,
       name: name.trim(),
       slug: slug.trim(),
       short_description: shortDescription.trim(),
-      duration_days: Number(durationDays),
+      duration_days: Number(durationDays) * (serviceType === 'spotify' ? { day: 1, month: 30, year: 365 }[durationUnit] : 1),
+      ...(serviceType === 'spotify' ? { duration_value: Number(durationDays), duration_unit: durationUnit } : {}),
       price_vnd: Number(priceVnd),
       price_coin: Number(priceCoin),
       product_id: productId.trim() || slug.trim(),
       supported_platforms: supportedPlatforms,
-      ios_fulfillment_mode: iosFulfillmentMode,
-      android_fulfillment_mode: androidFulfillmentMode,
-      activation_provider: activationProvider,
+      ios_fulfillment_mode: serviceType === 'spotify' || activationProvider === 'manual_locket' ? (supportedPlatforms === 'android' ? 'disabled' : 'manual_contact') : iosFulfillmentMode,
+      android_fulfillment_mode: serviceType === 'spotify' || activationProvider === 'manual_locket' ? (supportedPlatforms === 'ios' ? 'disabled' : 'manual_contact') : androidFulfillmentMode,
+      activation_provider: serviceType === 'spotify' ? 'legacy_locket' : activationProvider,
       provider_category: activationProvider === 'lunakey' ? providerCategory : null,
       warranty_months: activationProvider === 'lunakey' ? (Number(warrantyMonths) || 0) : null,
       warranty_policy: activationProvider === 'lunakey' ? (warrantyPolicy.trim() || 'shop_calendar_months') : null,
@@ -345,16 +355,16 @@ export const AdminPlans: React.FC = () => {
                 </div>
                 <div className="flex items-baseline justify-between text-[11px] text-zinc-500 pt-1 border-t border-zinc-800/60">
                   <span>Thời hạn:</span>
-                  <span className="font-semibold text-zinc-300">{p.duration_days} ngày</span>
+                  <span className="font-semibold text-zinc-300">{p.service_type === 'spotify' ? formatSpotifyDuration(p) : `${p.duration_days} ngày`}</span>
                 </div>
                 <div className="flex items-baseline justify-between text-[11px] text-zinc-500">
                   <span>Nền tảng:</span>
-                  <span className="font-semibold uppercase text-zinc-300">{p.supported_platforms}</span>
+                  <span className="font-semibold uppercase text-zinc-300">{p.service_type === 'spotify' ? 'Spotify' : p.supported_platforms}</span>
                 </div>
                 <div className="flex items-baseline justify-between text-[11px] text-zinc-500">
                   <span>Nguồn kích hoạt:</span>
                   <span className="font-semibold text-zinc-300">
-                    {p.activation_provider === 'lunakey' ? 'LunaKey' : 'Locket cũ'}
+                    {p.service_type === 'spotify' ? 'Admin xử lý Spotify' : p.activation_provider === 'manual_locket' ? MANUAL_LOCKET_NAME : p.activation_provider === 'lunakey' ? 'LunaKey' : 'Locket cũ'}
                   </span>
                 </div>
               </div>
@@ -427,6 +437,24 @@ export const AdminPlans: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
+                <label htmlFor="admin-plan-service" className="block text-zinc-300 font-semibold mb-1">Dịch vụ</label>
+                <select id="admin-plan-service" value={serviceType}
+                  onChange={(e) => {
+                    const value = e.target.value as 'locket' | 'spotify';
+                    setServiceType(value);
+                    if (value === 'spotify') {
+                      setSupportedPlatforms('all');
+                      if (!shortDescription.trim() || shortDescription === 'Gói Locket Gold chính hãng kèm bảo hành.') setShortDescription('Nâng cấp Spotify Premium, không cần mật khẩu. Xử lý trong 30 phút–1 giờ.');
+                      setActivationProvider('legacy_locket');
+                      setIosFulfillmentMode('manual_contact');
+                      setAndroidFulfillmentMode('manual_contact');
+                      setFeaturesText('Nâng cấp Spotify Premium\nKhông cần mật khẩu\nXử lý trong 30 phút đến 1 giờ');
+                    }
+                  }} className="mb-3 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white">
+                  <option value="locket">Locket Gold</option>
+                  <option value="spotify">Spotify Premium</option>
+                </select>
+                {serviceType === 'spotify' && <p className="mb-3 text-xs text-emerald-400">Admin xử lý thủ công; tự hoàn thành sau 60 phút kể từ thanh toán.</p>}
                 <label htmlFor="admin-plan-name" className="block text-zinc-300 font-semibold mb-1">Tên gói *</label>
                 <input
                   id="admin-plan-name"
@@ -456,7 +484,8 @@ export const AdminPlans: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label htmlFor="admin-plan-duration" className="block text-zinc-300 font-semibold mb-1">Thời hạn (ngày) *</label>
+                <label htmlFor="admin-plan-duration" className="block text-zinc-300 font-semibold mb-1">{serviceType === 'spotify' ? 'Thời hạn Spotify *' : 'Thời hạn (ngày) *'}</label>
+                {serviceType === 'spotify' && <select aria-label="Đơn vị thời hạn Spotify" value={durationUnit} onChange={(e) => setDurationUnit(e.target.value as typeof durationUnit)} className="mb-2 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-zinc-100"><option value="day">Ngày</option><option value="month">Tháng</option><option value="year">Năm</option></select>}
                 <input
                   id="admin-plan-duration"
                   type="number"
@@ -500,7 +529,7 @@ export const AdminPlans: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="admin-plan-platforms" className="block text-zinc-300 font-semibold mb-1">Nền tảng hỗ trợ</label>
+                {serviceType !== 'spotify' && <><label htmlFor="admin-plan-platforms" className="block text-zinc-300 font-semibold mb-1">Nền tảng hỗ trợ</label>
                 <select
                   id="admin-plan-platforms"
                   value={supportedPlatforms}
@@ -508,14 +537,14 @@ export const AdminPlans: React.FC = () => {
                     const next = e.target.value as 'all' | 'ios' | 'android';
                     setSupportedPlatforms(next);
                     if (next === 'ios') {
-                      setIosFulfillmentMode(iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
+                      setIosFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
                       setAndroidFulfillmentMode('disabled');
                     } else if (next === 'android') {
                       setIosFulfillmentMode('disabled');
-                      setAndroidFulfillmentMode(androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
+                      setAndroidFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
                     } else {
-                      setIosFulfillmentMode(iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
-                      setAndroidFulfillmentMode(androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
+                      setIosFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
+                      setAndroidFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
                     }
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500"
@@ -524,6 +553,7 @@ export const AdminPlans: React.FC = () => {
                   <option value="ios">Chỉ iOS</option>
                   <option value="android">Chỉ Android</option>
                 </select>
+                </>}
               </div>
 
               <div>
@@ -538,13 +568,14 @@ export const AdminPlans: React.FC = () => {
               </div>
             </div>
 
+            {serviceType !== 'spotify' && <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
               <div>
                 <label htmlFor="admin-plan-ios-mode" className="block text-zinc-300 font-semibold mb-1">Luồng xử lý iOS</label>
                 <select
                   id="admin-plan-ios-mode"
                   value={iosFulfillmentMode}
-                  disabled={supportedPlatforms === 'android'}
+                  disabled={supportedPlatforms === 'android' || activationProvider === 'manual_locket'}
                   onChange={(e) => setIosFulfillmentMode(e.target.value as typeof iosFulfillmentMode)}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 disabled:opacity-50 focus:outline-none focus:border-amber-500"
                 >
@@ -558,7 +589,7 @@ export const AdminPlans: React.FC = () => {
                 <select
                   id="admin-plan-android-mode"
                   value={androidFulfillmentMode}
-                  disabled={supportedPlatforms === 'ios'}
+                  disabled={supportedPlatforms === 'ios' || activationProvider === 'manual_locket'}
                   onChange={(e) => setAndroidFulfillmentMode(e.target.value as typeof androidFulfillmentMode)}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 disabled:opacity-50 focus:outline-none focus:border-amber-500"
                 >
@@ -579,19 +610,25 @@ export const AdminPlans: React.FC = () => {
                   id="admin-plan-provider"
                   value={activationProvider}
                   onChange={(e) => {
-                    const next = e.target.value as 'legacy_locket' | 'lunakey';
+                    const next = e.target.value as typeof activationProvider;
                     setActivationProvider(next);
                     if (next === 'lunakey') {
                       handleLunaKeyCategoryChange(providerCategory);
+                    }
+                    if (next === 'manual_locket') {
+                      setIosFulfillmentMode(supportedPlatforms === 'android' ? 'disabled' : 'manual_contact');
+                      setAndroidFulfillmentMode(supportedPlatforms === 'ios' ? 'disabled' : 'manual_contact');
                     }
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500"
                 >
                   <option value="legacy_locket">Locket cũ (hàng đợi tài khoản)</option>
+                  <option value="manual_locket">{MANUAL_LOCKET_NAME}</option>
                   <option value="lunakey">LunaKey (API bên thứ ba)</option>
                 </select>
               </div>
 
+              {activationProvider === 'manual_locket' && <p className="text-xs text-amber-400">{MANUAL_LOCKET_WAIT_MESSAGE} Tra cứu username và Gold qua API LunaKey; không cần Account Pool và không tự mua gói qua API.</p>}
               {activationProvider === 'lunakey' && (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -651,6 +688,8 @@ export const AdminPlans: React.FC = () => {
                 </>
               )}
             </div>
+
+            </>}
 
             <div>
               <label htmlFor="admin-plan-features" className="block text-zinc-300 font-semibold mb-1">

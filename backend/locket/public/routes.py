@@ -140,24 +140,57 @@ def _validate_fulfillment_payload(plan, platform, body):
             "msg": "Gói dịch vụ không hỗ trợ luồng xử lý đã chọn.",
         }), 400)
 
-    username = (body.get("username") or body.get("target_username") or "").strip()
+    username = str(body.get("username") or body.get("target_username") or "").strip()
     zalo = None
     facebook = None
+    if plan.get("activation_provider") == "manual_locket" and not username:
+        return None, None, None, None, (jsonify({
+            "success": False, "error": "username_required",
+            "msg": "Vui lòng nhập tài khoản Locket.",
+        }), 400)
     if mode == "auto_activation":
         if not username:
             return None, None, None, None, (jsonify({
                 "success": False, "error": "username_required",
                 "msg": "Vui lòng nhập tài khoản Locket.",
             }), 400)
+    elif mode == "manual_contact" and plan.get("service_type") == "spotify":
+        from ..spotify_service import normalize_account
+        if not username:
+            return None, None, None, None, (jsonify({"success": False,
+                "error": "spotify_account_required", "msg": "Vui lòng nhập link hồ sơ hoặc UID Spotify."}), 400)
+        try:
+            username = normalize_account(username)
+        except ValueError as exc:
+            return None, None, None, None, (jsonify({"success": False,
+                "error": "invalid_spotify_account", "msg": str(exc)}), 400)
+        if body.get("contact_zalo"):
+            zalo = _normalize_zalo(body.get("contact_zalo"))
+            if not zalo:
+                return None, None, None, None, (jsonify({"success": False,
+                    "error": "invalid_contact_zalo", "msg": "Số điện thoại Zalo không hợp lệ."}), 400)
+        if body.get("contact_facebook"):
+            facebook = _normalize_facebook_url(body.get("contact_facebook"))
+            if not facebook:
+                return None, None, None, None, (jsonify({"success": False,
+                    "error": "invalid_contact_facebook", "msg": "Link Facebook không hợp lệ."}), 400)
     elif mode == "manual_contact":
+        either_contact = plan.get("activation_provider") == "manual_locket"
+        has_zalo = bool(str(body.get("contact_zalo") or "").strip())
+        has_facebook = bool(str(body.get("contact_facebook") or "").strip())
+        if either_contact and not (has_zalo or has_facebook):
+            return None, None, None, None, (jsonify({
+                "success": False, "error": "contact_required",
+                "msg": "Vui lòng nhập số điện thoại Zalo hoặc link Facebook để Admin liên hệ.",
+            }), 400)
         zalo = _normalize_zalo(body.get("contact_zalo"))
-        if not zalo:
+        if not zalo and (not either_contact or has_zalo):
             return None, None, None, None, (jsonify({
                 "success": False, "error": "invalid_contact_zalo",
                 "msg": "Vui lòng nhập số điện thoại Zalo hợp lệ.",
             }), 400)
         facebook = _normalize_facebook_url(body.get("contact_facebook"))
-        if not facebook:
+        if not facebook and (not either_contact or has_facebook):
             return None, None, None, None, (jsonify({
                 "success": False, "error": "invalid_contact_facebook",
                 "msg": "Vui lòng nhập liên kết Facebook HTTPS hợp lệ.",
@@ -230,7 +263,7 @@ def _resolve_lunakey_purchase(plan, body, user_id):
         }), 409)
 
     return {
-        "provider": "lunakey",
+        "provider": plan.get("activation_provider") or "lunakey",
         # Only the confirmed provider category is ever sent/stored for a LunaKey
         # order; an unconfirmed plan value resolves to None and is rejected by
         # plan_readiness above before we get here.
@@ -556,6 +589,11 @@ def mobileconfig_create_ticket():
                 "success": False,
                 "error": "platform_mismatch",
                 "msg": "Cấu hình DNS chỉ áp dụng cho thiết bị iOS.",
+            }), 403
+        if act_order.get("activation_provider_snapshot") == "manual_locket":
+            return jsonify({
+                "success": False, "error": "manual_dns_delivery",
+                "msg": "Admin sẽ gửi DNS trực tiếp qua thông tin liên hệ của bạn.",
             }), 403
         client_id = act_order.get("queue_client_id") or client_id
     else:
@@ -1111,7 +1149,7 @@ def my_active_queue():
 @bp.route("/api/plans", methods=["GET"])
 def list_plans():
     """Return list of active plans."""
-    plans = db.list_active_plans()
+    plans = [p for p in db.list_active_plans() if p.get("service_type") != "spotify"]
     return jsonify({"success": True, "plans": plans})
 
 
@@ -1153,7 +1191,7 @@ def lunakey_lookup():
     plan = db.get_plan_by_id(plan_id, public=False)
     if not plan or not plan.get("is_active"):
         return jsonify({"success": False, "error": "plan_unavailable", "msg": "Gói dịch vụ không khả dụng."}), 400
-    if (plan.get("activation_provider") or "legacy_locket") != "lunakey":
+    if (plan.get("activation_provider") or "legacy_locket") not in ("lunakey", "manual_locket"):
         return jsonify({"success": False, "error": "invalid_provider", "msg": "Gói này không dùng nguồn LunaKey."}), 400
 
     try:
@@ -1168,7 +1206,7 @@ def lunakey_lookup():
         "plan": {
             "id": plan["id"],
             "name": plan["name"],
-            "provider": "lunakey",
+            "provider": plan.get("activation_provider") or "lunakey",
             "provider_category": plan.get("provider_category"),
             "warranty_months": plan.get("warranty_months"),
             "warranty_policy": plan.get("warranty_policy"),
@@ -1419,6 +1457,9 @@ def create_plan_payment():
     if not plan:
         return jsonify({"success": False, "error": "plan_not_found", "msg": "Không tìm thấy gói dịch vụ."}), 400
 
+    if plan.get("service_type") == "spotify":
+        return jsonify(success=False, error="wrong_service", msg="Use the Spotify API for this plan."), 400
+
     user_id = g.current_user["id"]
     provider = plan.get("activation_provider") or "legacy_locket"
     raw_username = str(body.get("username") or body.get("target_username") or "").strip()
@@ -1518,15 +1559,20 @@ def create_plan_payment():
         )
         if validation_error:
             return validation_error
+        if provider == "manual_locket":
+            provider_meta, provider_error = _resolve_lunakey_purchase(plan, body, user_id)
+            if provider_error:
+                return provider_error
+            username = provider_meta["username"]
 
     # LunaKey eligibility was already enforced from the server-side lookup
     # confirmation; the legacy RevenueCat precheck must not run for it.
-    if provider != "lunakey":
+    if provider not in ("lunakey", "manual_locket") and plan.get("service_type") != "spotify":
         gold_block = _gold_block_error(username)
         if gold_block is not None:
             code, msg = gold_block
             return jsonify({"success": False, "error": code, "msg": msg}), 409
-    else:
+    elif provider in ("lunakey", "manual_locket"):
         dup_error = _lunakey_duplicate_error(provider_meta)
         if dup_error:
             return dup_error
@@ -1652,6 +1698,8 @@ def create_plan_payment():
             ),
         )
         act_id = act_cursor.lastrowid
+        from ..spotify_service import stamp_order
+        stamp_order(conn, act_id, plan)
 
         if coupon_info:
             from .. import coupon_service
@@ -1751,6 +1799,8 @@ def create_plan_payment():
 def get_payment_status(payment_code):
     """Check status of a payment order."""
     pay = db.get_payment_order_by_code(payment_code)
+    if pay and pay.get("service_type") == "spotify":
+        return jsonify(success=False, error="wrong_service"), 400
     if not pay:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy giao dịch."}), 404
     if pay["user_id"] != g.current_user["id"] and not _is_request_admin():
@@ -1815,6 +1865,8 @@ def cancel_payment(payment_code):
         }), 403
 
     pay = db.get_payment_order_by_code(payment_code)
+    if pay and pay.get("service_type") == "spotify":
+        return jsonify(success=False, error="wrong_service"), 400
     if not pay:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy giao dịch."}), 404
     if pay["user_id"] != g.current_user["id"]:
@@ -1849,6 +1901,8 @@ def renew_payment(payment_code):
         return jsonify({"success": False, "error": "rate_limited", "msg": "Bạn đang thao tác quá nhanh. Vui lòng thử lại sau 1 phút."}), 429
 
     pay = db.get_payment_order_by_code(payment_code)
+    if pay and pay.get("service_type") == "spotify":
+        return jsonify(success=False, error="wrong_service"), 400
     if not pay:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy giao dịch."}), 404
     if pay["user_id"] != user_id and not _is_request_admin():
@@ -2172,6 +2226,9 @@ def purchase_plan_coin():
     if platform == "all":
         platform = "ios" if plan["supported_platforms"] in ("all", "ios") else "android"
 
+    if plan.get("service_type") == "spotify":
+        return jsonify(success=False, error="wrong_service", msg="Use the Spotify API for this plan."), 400
+
     user_id = g.current_user["id"]
     provider = plan.get("activation_provider") or "legacy_locket"
 
@@ -2260,14 +2317,19 @@ def purchase_plan_coin():
             )
             if fulfillment_error:
                 return fulfillment_error
+            if provider == "manual_locket":
+                provider_meta, provider_error = _resolve_lunakey_purchase(plan, body, user_id)
+                if provider_error:
+                    return provider_error
+                username = provider_meta["username"]
 
     if tx_status is None:
-        if provider != "lunakey":
+        if provider not in ("lunakey", "manual_locket") and plan.get("service_type") != "spotify":
             gold_block = _gold_block_error(username)
             if gold_block is not None:
                 code, msg = gold_block
                 return jsonify({"success": False, "error": code, "msg": msg}), 409
-        else:
+        elif provider in ("lunakey", "manual_locket"):
             dup_error = _lunakey_duplicate_error(provider_meta)
             if dup_error:
                 return dup_error
@@ -2292,6 +2354,7 @@ def purchase_plan_coin():
         provider_username=snapshot.get("provider_username"),
         provider_profile_json=snapshot.get("provider_profile_json"),
         request_fingerprint=request_fingerprint,
+        validated_service_type=plan.get('service_type', 'locket'),
     )
 
     if tx_status == "coupon_error":
@@ -2407,7 +2470,7 @@ def get_user_order(order_id):
     """Get details of an activation order."""
     user_id = g.current_user["id"]
     order = db.get_activation_order_by_id(order_id, user_id=user_id)
-    if not order:
+    if not order or order.get("service_type_snapshot") == "spotify":
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy đơn kích hoạt."}), 404
     if order.get("contact_zalo"):
         order["contact_zalo"] = db.mask_zalo(order["contact_zalo"])

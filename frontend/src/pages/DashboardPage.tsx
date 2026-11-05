@@ -11,6 +11,7 @@ import {
   fetchUserOrders,
 } from '../api/endpoints';
 import { OverviewView } from './dashboard/OverviewView';
+import { fetchSpotifyPlans, fetchSpotifyOrders } from '../api/spotify';
 import { ActivationWizard } from './dashboard/ActivationWizard';
 import { WalletView } from './dashboard/WalletView';
 import { OrdersView } from './dashboard/OrdersView';
@@ -85,10 +86,8 @@ export const DashboardPage: React.FC = () => {
   const loadPlans = useCallback(async () => {
     setIsLoadingPlans(true);
     try {
-      const res = await fetchPlans();
-      if (res && res.success) {
-        setPlans(res.plans);
-      }
+      const results = await Promise.allSettled([fetchPlans(), fetchSpotifyPlans()]);
+      setPlans(results.flatMap((r) => r.status === 'fulfilled' && r.value?.success ? r.value.plans : []));
     } catch {}
     finally {
       setIsLoadingPlans(false);
@@ -112,9 +111,9 @@ export const DashboardPage: React.FC = () => {
   // Fetch orders summary
   const loadOrdersSummary = useCallback(async () => {
     try {
-      const res = await fetchUserOrders(20, 0);
-      if (res && res.success) {
-        setOrders(res.items);
+      const results = await Promise.allSettled([fetchUserOrders(20, 0), fetchSpotifyOrders(20, 0)]);
+      if (results.some((r) => r.status === 'fulfilled' && r.value?.success)) {
+        setOrders(results.flatMap((r) => r.status === 'fulfilled' && r.value?.success ? r.value.items : []).sort((a, b) => b.created_at - a.created_at).slice(0, 20));
         setOrdersLoaded(true);
       }
     } catch {}

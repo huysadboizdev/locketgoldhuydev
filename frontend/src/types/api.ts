@@ -344,9 +344,12 @@ export interface CreatorsResponse {
 
 export type FulfillmentMode = 'auto_activation' | 'manual_contact' | 'apk_download' | 'disabled';
 
-export type ActivationProvider = 'legacy_locket' | 'lunakey';
+export type ActivationProvider = 'legacy_locket' | 'lunakey' | 'manual_locket';
 
 export interface PlanItem {
+  duration_value?: number | null;
+  duration_unit?: 'day' | 'month' | 'year' | null;
+  service_type?: 'locket' | 'spotify';
   id: number;
   name: string;
   slug: string;
@@ -533,6 +536,11 @@ export type ActivationOrderStatus =
   | 'cancelled';
 
 export interface ActivationOrder {
+  spotify_uid?: string | null;
+  service_type_snapshot?: 'locket' | 'spotify';
+  paid_at?: number | null;
+  auto_complete_at?: number | null;
+  completion_source?: 'manual' | 'automatic' | null;
   id: number;
   user_id: number;
   plan_id?: number | null;
@@ -592,6 +600,7 @@ export interface OrderDetailResponse {
 }
 
 export interface CoinPurchaseResponse {
+  order?: ActivationOrder;
   success: boolean;
   activation_order_id: number;
   client_id?: string | null;

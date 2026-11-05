@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
+import { normalizeSpotifyAccount, SPOTIFY_WAIT_MESSAGE, SPOTIFY_CONTACT_MESSAGE, SPOTIFY_NO_CONTACT_MESSAGE } from '../../utils/spotify';
 import {
   PlanItem,
   DevicePlatform,
@@ -26,6 +28,7 @@ import {
   fetchOrderDetail,
 } from '../../api/endpoints';
 import { PlanCatalog } from './PlanCatalog';
+import { SpotifyCheckout } from './SpotifyCheckout';
 import { DnsInstructionsCard, LUNAKEY_DNS_MOBILECONFIG_URL } from '../../components/dns/DnsInstructionsCard';
 import { PaymentQrPanel, PaymentQrData } from '../../components/payment/PaymentQrPanel';
 import { ModalPortal } from '../../components/common/ModalPortal';
@@ -106,6 +109,7 @@ export const goldDaysLeft = (
 };
 
 const getFulfillmentMode = (plan: PlanItem, platform: DevicePlatform): Exclude<FulfillmentMode, 'disabled'> => {
+  if (plan.activation_provider === 'manual_locket') return 'manual_contact';
   const configured = platform === 'ios'
     ? plan.ios_fulfillment_mode
     : plan.android_fulfillment_mode;
@@ -179,6 +183,8 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const [dnsAcknowledged, setDnsAcknowledged] = useState(false);
 
   const isLunakeyPlan = selectedPlan?.activation_provider === 'lunakey';
+  const isManualLocketPlan = selectedPlan?.activation_provider === 'manual_locket';
+  const isSpotifyPlan = selectedPlan?.service_type === 'spotify';
 
   // Platform DNS config & download tickets
   const [platformConfig, setPlatformConfig] = useState<PublicDnsConfig | null>(null);
@@ -191,7 +197,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
   const stepAfterPlatform = (plan: PlanItem, platform: DevicePlatform): WizardStep => {
     const mode = getFulfillmentMode(plan, platform);
-    if (mode === 'auto_activation') return 'username';
+    if (mode === 'auto_activation' || plan.activation_provider === 'manual_locket') return 'username';
     if (mode === 'manual_contact') return 'contact';
     return 'payment';
   };
@@ -232,13 +238,14 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
   const getActiveSteps = (): StepDef[] => {
     const list: StepDef[] = [{ id: 'plan', label: 'Gói dịch vụ' }];
-    if (!selectedPlan || selectedPlan.supported_platforms === 'all') {
+    if (!selectedPlan || (selectedPlan.supported_platforms === 'all' && !isSpotifyPlan)) {
       list.push({ id: 'platform', label: 'Thiết bị' });
     }
-    if (fulfillmentMode === 'auto_activation' || (!selectedPlan && !selectedPlatform)) {
+    if (fulfillmentMode === 'auto_activation' || isManualLocketPlan || (!selectedPlan && !selectedPlatform)) {
       list.push({ id: 'username', label: 'Tài khoản' });
-    } else if (fulfillmentMode === 'manual_contact') {
-      list.push({ id: 'contact', label: 'Liên hệ' });
+    }
+    if (fulfillmentMode === 'manual_contact') {
+      list.push({ id: 'contact', label: isSpotifyPlan ? 'Tài khoản Spotify' : 'Liên hệ' });
     }
     list.push({ id: 'payment', label: 'Thanh toán' });
     list.push({
@@ -284,7 +291,10 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     setProviderStatusLabel(null);
 
     // If plan only supports a specific platform, auto-select or validate
-    if (plan.supported_platforms === 'ios') {
+    if (plan.service_type === 'spotify') {
+      setSelectedPlatform(plan.supported_platforms === 'android' ? 'android' : 'ios');
+      setCurrentStep('contact');
+    } else if (plan.supported_platforms === 'ios') {
       setSelectedPlatform('ios');
       setCurrentStep(stepAfterPlatform(plan, 'ios'));
     } else if (plan.supported_platforms === 'android') {
@@ -343,7 +353,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
     // LunaKey plans resolve the profile through the provider and receive a
     // server-side lookup token. The client never supplies a UID.
-    if (isLunakeyPlan && selectedPlan) {
+    if ((isLunakeyPlan || isManualLocketPlan) && selectedPlan) {
       try {
         const res = await lunakeyLookup(selectedPlan.id, raw);
         if (!isCurrent()) return;
@@ -417,17 +427,25 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   };
 
   const handleContinueContact = () => {
+    if (isSpotifyPlan && !normalizeSpotifyAccount(usernameInput)) {
+      setContactError('Vui lòng nhập link hồ sơ hoặc UID Spotify hợp lệ.');
+      return;
+    }
     const zaloDigits = contactZalo.replace(/[\s.()\-]/g, '');
     let facebookValid = false;
     try {
       const parsed = new URL(contactFacebook.trim());
       facebookValid = parsed.protocol === 'https:' && ['facebook.com', 'www.facebook.com', 'm.facebook.com'].includes(parsed.hostname.toLowerCase()) && parsed.pathname !== '/';
     } catch {}
-    if (!/^\+?\d{9,15}$/.test(zaloDigits)) {
+    if (isManualLocketPlan && !contactZalo.trim() && !contactFacebook.trim()) {
+      setContactError('Vui lòng nhập số điện thoại Zalo hoặc link Facebook để Admin liên hệ.');
+      return;
+    }
+    if (((!isSpotifyPlan && !isManualLocketPlan) || contactZalo.trim()) && !/^\+?\d{9,15}$/.test(zaloDigits)) {
       setContactError('Số điện thoại Zalo phải có từ 9 đến 15 chữ số.');
       return;
     }
-    if (!facebookValid) {
+    if (((!isSpotifyPlan && !isManualLocketPlan) || contactFacebook.trim()) && !facebookValid) {
       setContactError('Vui lòng nhập link Facebook đầy đủ, bắt đầu bằng https://facebook.com/...');
       return;
     }
@@ -741,6 +759,26 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     return () => clearTimeout(timerId);
   }, [currentStep, fulfillmentMode, queueClientId, queueStatus]);
 
+  // Spotify deadlines are server-owned; keep this screen in sync with admin/sweeper updates.
+  useEffect(() => {
+    if (currentStep !== 'completed' || (!isSpotifyPlan && !isManualLocketPlan) || !activationOrderId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      let terminal = false;
+      try {
+        const res = await fetchOrderDetail(activationOrderId);
+        if (!cancelled && res?.success && res.order) {
+          setQueueStatus(res.order.status);
+          terminal = ['completed', 'cancelled', 'failed', 'refunded'].includes(res.order.status);
+        }
+      } catch {}
+      if (!cancelled && !terminal) timer = setTimeout(poll, 15_000);
+    };
+    timer = setTimeout(poll, 15_000);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [currentStep, isSpotifyPlan, isManualLocketPlan, activationOrderId]);
+
   // LunaKey provider status polling (no legacy queue involved).
   useEffect(() => {
     if (currentStep !== 'completed' || !isLunakeyPlan || !activationOrderId) return;
@@ -876,7 +914,12 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     gold_expiry: hasValidExpiry ? goldExpiry : null,
   });
   const liveGold = hasGold === true && !goldExpired;
-  const canProceedWithGold = !isLunakeyPlan || Boolean(lunakeyToken);
+  const canProceedWithGold = !(isLunakeyPlan || isManualLocketPlan) || Boolean(lunakeyToken);
+
+  if (selectedPlan?.service_type === 'spotify') return <SpotifyCheckout key={selectedPlan.id}
+    plan={selectedPlan} balance={userCoinBalance}
+    onBack={() => { setSelectedPlan(null); setCurrentStep('plan'); }}
+    onRefreshWallet={onRefreshWallet} onGoToTopup={onGoToTopup} onOrderCreated={onOrderCreated} />;
 
   return (
     <div className="space-y-5">
@@ -936,7 +979,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
         <div className="space-y-4">
           <div>
             <h3 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">
-              Bước {currentStepNumber}: Lựa chọn gói Locket Gold
+              Bước {currentStepNumber}: Lựa chọn gói dịch vụ
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Chọn thời hạn và quyền lợi phù hợp với nhu cầu của bạn.
@@ -1160,7 +1203,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                         type="button"
                         disabled={!canProceedWithGold || isVerifyingUser}
                         onClick={() => {
-                          if (canProceedWithGold) setCurrentStep('payment');
+                          if (canProceedWithGold) setCurrentStep(isManualLocketPlan ? 'contact' : 'payment');
                         }}
                         className="gold-secondary shrink-0 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition-all disabled:opacity-50"
                       >
@@ -1193,11 +1236,11 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
               disabled={!userInfo || isVerifyingUser || !canProceedWithGold}
               onClick={() => {
                 if (!userInfo || !canProceedWithGold) return;
-                setCurrentStep('payment');
+                setCurrentStep(isManualLocketPlan ? 'contact' : 'payment');
               }}
               className="gold-primary rounded-2xl px-6 py-3 text-xs sm:text-sm font-bold flex items-center gap-2 transition-all disabled:opacity-50"
             >
-              <span>Tiếp tục thanh toán</span>
+              <span>{isManualLocketPlan ? 'Tiếp tục nhập liên hệ' : 'Tiếp tục thanh toán'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -1207,19 +1250,31 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       {/* Step 3: Thông tin liên hệ cho gói Admin xử lý (manual_contact) */}
       {currentStep === 'contact' && selectedPlan && selectedPlatform && (
         <div className="space-y-5 max-w-3xl">
+          {isManualLocketPlan && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_WAIT_MESSAGE}</p>}
           <div>
             <h3 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">
-              Bước {currentStepNumber}: Thông tin để Admin liên hệ
+              Bước {currentStepNumber}: {isSpotifyPlan ? 'Nhập tài khoản Spotify cần nâng cấp' : 'Thông tin để Admin liên hệ'}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Gói dịch vụ này được Admin xử lý và bàn giao trực tiếp. Vui lòng cung cấp số điện thoại Zalo và liên kết Facebook của bạn.
+              {isManualLocketPlan ? 'Vui lòng nhập ít nhất một thông tin: số điện thoại Zalo hoặc link Facebook để Admin liên hệ và gửi DNS.' : isSpotifyPlan ? 'Không cần mật khẩu. Zalo và Facebook không bắt buộc; cung cấp để shop tiện liên hệ hỗ trợ.' : 'Gói dịch vụ này được Admin xử lý và bàn giao trực tiếp. Vui lòng cung cấp số điện thoại Zalo và liên kết Facebook của bạn.'}
             </p>
           </div>
 
           <div className="space-y-4 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5">
+            {isSpotifyPlan && (
+              <div>
+                <label htmlFor="spotify-account" className="mb-1.5 block text-xs font-bold text-zinc-700 dark:text-zinc-300">Link hồ sơ hoặc UID Spotify *</label>
+                <input id="spotify-account" required value={usernameInput}
+                  onChange={(e) => { setUsernameInput(e.target.value); setContactError(null); }}
+                  placeholder="Link hồ sơ hoặc UID Spotify" autoComplete="off" maxLength={512}
+                  className="w-full rounded-2xl border border-emerald-500/50 bg-white dark:bg-zinc-950 px-4 py-3 text-sm text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                <p className="mt-2 text-xs text-zinc-500">Spotify → Hồ sơ → Chia sẻ → Sao chép liên kết.</p>
+              </div>
+            )}
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-zinc-700 dark:text-zinc-300">Số điện thoại Zalo *</label>
+              <label htmlFor="order-contact-zalo" className="mb-1.5 block text-xs font-bold text-zinc-700 dark:text-zinc-300">Số điện thoại Zalo {isManualLocketPlan ? '(hoặc Facebook)' : isSpotifyPlan ? '(không bắt buộc)' : '*'}</label>
               <input
+                id="order-contact-zalo"
                 type="tel"
                 value={contactZalo}
                 onChange={(e) => { setContactZalo(e.target.value); setContactError(null); }}
@@ -1229,8 +1284,9 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-zinc-700 dark:text-zinc-300">Link Facebook liên hệ *</label>
+              <label htmlFor="order-contact-facebook" className="mb-1.5 block text-xs font-bold text-zinc-700 dark:text-zinc-300">Link Facebook liên hệ {isManualLocketPlan ? '(hoặc Zalo)' : isSpotifyPlan ? '(không bắt buộc)' : '*'}</label>
               <input
+                id="order-contact-facebook"
                 type="url"
                 value={contactFacebook}
                 onChange={(e) => { setContactFacebook(e.target.value); setContactError(null); }}
@@ -1254,7 +1310,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             <button type="button" onClick={() => setCurrentStep(getPreviousStep())} className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">
               <ArrowLeft className="h-4 w-4" /> Quay lại
             </button>
-            <button type="button" onClick={handleContinueContact} disabled={!contactZalo.trim() || !contactFacebook.trim()} className="gold-primary rounded-2xl px-6 py-3 text-xs sm:text-sm font-bold flex items-center gap-2 disabled:opacity-50">
+            <button type="button" onClick={handleContinueContact} disabled={isSpotifyPlan ? !usernameInput.trim() : isManualLocketPlan ? !contactZalo.trim() && !contactFacebook.trim() : !contactZalo.trim() || !contactFacebook.trim()} className={`${isSpotifyPlan ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'gold-primary'} rounded-2xl px-6 py-3 text-xs sm:text-sm font-bold flex items-center gap-2 disabled:opacity-50`}>
               Tiếp tục thanh toán <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -1596,7 +1652,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
             <div>
               <h3 className="text-lg sm:text-xl font-extrabold text-zinc-900 dark:text-white">
-                {fulfillmentMode === 'manual_contact'
+                {isManualLocketPlan ? ({ completed: 'Admin đã hoàn thành và gửi DNS!', cancelled: 'Đơn đã bị hủy', refunded: 'Đơn đã được hoàn tiền', failed: 'Đơn xử lý không thành công', processing: 'Admin đang xử lý đơn của bạn' }[queueStatus] || 'Đã gửi đơn tới Admin!') : isSpotifyPlan ? ({ completed: 'Đơn Spotify đã hoàn thành', cancelled: 'Đơn Spotify đã bị hủy', refunded: 'Đơn Spotify đã được hoàn tiền', failed: 'Đơn Spotify xử lý không thành công' }[queueStatus] || 'Thanh toán thành công!') : fulfillmentMode === 'manual_contact'
                   ? queueStatus === 'completed'
                     ? 'Admin đã hoàn thành đơn!'
                     : queueStatus === 'processing'
@@ -1671,13 +1727,15 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           {fulfillmentMode === 'manual_contact' ? (
             /* MANUAL CONTACT VIEW */
             <div className="rounded-3xl border border-amber-200 dark:border-amber-900/60 bg-white dark:bg-zinc-900/60 p-6 space-y-4">
+              {isManualLocketPlan && <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">{queueStatus === 'completed' ? 'Admin đã xác nhận bàn giao DNS trực tiếp. Vui lòng kiểm tra Zalo/Facebook của bạn.' : ['paid', 'processing'].includes(queueStatus) ? MANUAL_LOCKET_WAIT_MESSAGE : 'Vui lòng xem chi tiết đơn hàng hoặc liên hệ hỗ trợ kèm mã đơn.'}</p>}
               <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
-                <h4 className="text-sm sm:text-base font-bold">Thông tin liên hệ đã được ghi nhận</h4>
+                <h4 className="text-sm sm:text-base font-bold">{isSpotifyPlan ? 'Đã tiếp nhận đơn Spotify Premium' : 'Thông tin liên hệ đã được ghi nhận'}</h4>
               </div>
-              <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-                Đơn hàng của bạn đã được chuyển vào hàng đợi xử lý của Quản trị viên. Admin sẽ chủ động liên hệ qua số Zalo <strong>{maskZalo(contactZalo)}</strong> hoặc liên kết Facebook bạn đã đăng ký để hướng dẫn và kích hoạt tài khoản.
-              </p>
+              {!isManualLocketPlan && <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+                {isSpotifyPlan ? (queueStatus === 'completed' ? 'Đơn hàng của bạn đã được đánh dấu hoàn thành.' : ['cancelled', 'failed', 'refunded'].includes(queueStatus) ? 'Vui lòng xem chi tiết đơn hàng hoặc liên hệ hỗ trợ kèm mã đơn.' : SPOTIFY_WAIT_MESSAGE) : <>Đơn hàng của bạn đã được chuyển vào hàng đợi xử lý của Quản trị viên. Admin sẽ chủ động liên hệ qua số Zalo <strong>{maskZalo(contactZalo)}</strong> hoặc liên kết Facebook bạn đã đăng ký để hướng dẫn và kích hoạt tài khoản.</>}
+              </p>}
+              {isSpotifyPlan && <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">{contactZalo.trim() || contactFacebook.trim() ? SPOTIFY_CONTACT_MESSAGE : SPOTIFY_NO_CONTACT_MESSAGE}</p>}
               {contactFacebook && (
                 <div>
                   <a

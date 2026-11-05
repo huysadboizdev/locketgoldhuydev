@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { MANUAL_LOCKET_NAME } from '../../utils/manualLocket';
 import {
   Search,
   RefreshCw,
@@ -44,6 +45,7 @@ export const AdminOrders: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [platformFilter, setPlatformFilter] = useState('');
   const [fulfillmentFilter, setFulfillmentFilter] = useState('');
+  const [serviceFilter, setServiceFilter] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,6 +112,8 @@ export const AdminOrders: React.FC = () => {
         status: statusFilter,
         platform: platformFilter,
         fulfillment_mode: fulfillmentFilter,
+        service_type: serviceFilter === 'manual_locket' ? 'locket' : serviceFilter,
+        activation_provider: serviceFilter === 'manual_locket' ? 'manual_locket' : undefined,
         page,
         limit,
       });
@@ -129,7 +133,7 @@ export const AdminOrders: React.FC = () => {
     } finally {
       if (!silent) setIsLoading(false);
     }
-  }, [searchQuery, statusFilter, platformFilter, fulfillmentFilter, page, limit]);
+  }, [searchQuery, statusFilter, platformFilter, fulfillmentFilter, serviceFilter, page, limit]);
 
   useEffect(() => {
     loadOrders();
@@ -145,7 +149,7 @@ export const AdminOrders: React.FC = () => {
 
   const handleQuickFilterManualPending = () => {
     setFulfillmentFilter('manual_contact');
-    setStatusFilter('paid');
+    setStatusFilter('manual_pending');
     setPage(1);
   };
 
@@ -372,6 +376,7 @@ export const AdminOrders: React.FC = () => {
             className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300 focus:outline-none focus:border-amber-500"
           >
             <option value="">Tất cả trạng thái</option>
+            <option value="manual_pending">Đơn chờ Admin hoàn thành</option>
             <option value="paid">Chờ xử lý (Paid)</option>
             <option value="processing">Đang kích hoạt (Processing)</option>
             <option value="completed">Hoàn tất (Completed)</option>
@@ -383,6 +388,12 @@ export const AdminOrders: React.FC = () => {
           </select>
 
           {/* Fulfillment Filter */}
+          <select aria-label="Dịch vụ" value={serviceFilter} onChange={(e) => { setServiceFilter(e.target.value); setPage(1); }} className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300">
+            <option value="">Tất cả dịch vụ</option>
+            <option value="locket">Locket Gold</option>
+            <option value="manual_locket">{MANUAL_LOCKET_NAME}</option>
+            <option value="spotify">Spotify Premium</option>
+          </select>
           <select
             value={fulfillmentFilter}
             onChange={(e) => {
@@ -471,6 +482,8 @@ export const AdminOrders: React.FC = () => {
                     <td className="py-3.5 px-4 text-[11px]">
                       {ord.fulfillment_mode_snapshot === 'manual_contact' ? (
                         <div className="space-y-1">
+                          {ord.activation_provider_snapshot === 'manual_locket' && <span className="block font-mono font-bold text-amber-300">@{ord.locket_username}</span>}
+                          {ord.service_type_snapshot === 'spotify' && <span className="block font-mono text-emerald-400">Spotify: {ord.spotify_uid}</span>}
                           <a className="block font-bold text-amber-300 hover:underline" href={`tel:${ord.contact_zalo}`}>
                             Zalo: {ord.contact_zalo || '—'}
                           </a>
@@ -500,7 +513,7 @@ export const AdminOrders: React.FC = () => {
                     <td className="py-3.5 px-4">
                       {ord.fulfillment_mode_snapshot === 'manual_contact' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                          Admin xử lý
+                          {ord.activation_provider_snapshot === 'manual_locket' ? 'Photobooth · DNS thủ công' : 'Admin xử lý'}
                         </span>
                       ) : ord.fulfillment_mode_snapshot === 'apk_download' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
@@ -700,7 +713,16 @@ export const AdminOrders: React.FC = () => {
             <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-2 text-xs">
               <span className="font-bold text-amber-400 uppercase tracking-wider text-[10px] block">Thông tin kích hoạt</span>
               {detailOrder.fulfillment_mode_snapshot === 'manual_contact' ? (
+                <>
+                {detailOrder.activation_provider_snapshot === 'manual_locket' && <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-300"><p className="font-bold">{MANUAL_LOCKET_NAME}</p><p>Tài khoản Locket: @{detailOrder.locket_username}</p><p>Admin xử lý và gửi DNS trực tiếp qua thông tin liên hệ bên dưới.</p></div>}
                 <div className="space-y-1.5">
+                  {detailOrder.service_type_snapshot === 'spotify' && <div className="space-y-2 rounded-xl border border-emerald-500/30 p-3">
+                    <p className="font-bold text-emerald-400">Spotify Premium</p>
+                    <a className="block break-all text-emerald-300 hover:underline" href={`https://open.spotify.com/user/${encodeURIComponent(detailOrder.spotify_uid || '')}`} target="_blank" rel="noopener noreferrer">UID Spotify: {detailOrder.spotify_uid} <ExternalLink className="inline h-3 w-3" /></a>
+                    <button type="button" className="text-sky-400 hover:underline" onClick={() => navigator.clipboard?.writeText(detailOrder.spotify_uid || '')}>Sao chép UID Spotify</button>
+                    {detailOrder.auto_complete_at && <p className="text-zinc-400">Mốc tự hoàn thành: {formatDate(detailOrder.auto_complete_at)}</p>}
+                    {detailOrder.completion_source && <p className="text-zinc-400">Hoàn thành: {detailOrder.completion_source === 'manual' ? 'Admin xác nhận thủ công' : 'Tự động sau 60 phút'}</p>}
+                  </div>}
                   <div className="flex items-center gap-2">
                     <span className="text-zinc-500">Số Zalo: </span>
                     <a className="font-bold text-amber-300 hover:underline" href={`tel:${detailOrder.contact_zalo}`}>
@@ -723,6 +745,7 @@ export const AdminOrders: React.FC = () => {
                     )}
                   </div>
                 </div>
+                </>
               ) : detailOrder.fulfillment_mode_snapshot === 'apk_download' ? (
                 <div className="space-y-1">
                   <p className="text-emerald-400 font-semibold">Đơn hàng cung cấp file cài đặt APK Android.</p>
@@ -925,6 +948,7 @@ export const AdminOrders: React.FC = () => {
             {/* Complete Action Body */}
             {actionType === 'complete' && (
               <div className="space-y-3 text-xs">
+                {targetOrder.activation_provider_snapshot === 'manual_locket' && <p className="rounded-xl bg-amber-500/10 p-3 text-amber-300">Chỉ xác nhận hoàn tất sau khi đã xử lý Locket và gửi DNS trực tiếp cho khách qua Zalo/Facebook.</p>}
                 <p className="text-zinc-300">
                   Xác nhận đơn hàng đã được kích hoạt thành công và chuyển sang <strong className="text-emerald-400">Hoàn thành (Completed)</strong>?
                 </p>

@@ -62,6 +62,18 @@ const openDetail = async () => {
 };
 
 describe('AdminOrders LunaKey provider actions', () => {
+  it('shows the verified Locket username alongside manual DNS contact details', async () => {
+    mockedFetchOrders.mockResolvedValueOnce({ success: true, items: [{ ...lunakeyOrder,
+      id: 99, activation_provider_snapshot: 'manual_locket', fulfillment_mode_snapshot: 'manual_contact',
+      locket_username: 'photo.buyer', status: 'paid', contact_zalo: '0912345678',
+    }], pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    expect(await screen.findByText('@photo.buyer')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Dịch vụ' }), { target: { value: 'manual_locket' } });
+    await waitFor(() => expect(mockedFetchOrders).toHaveBeenLastCalledWith(expect.objectContaining({
+      service_type: 'locket', activation_provider: 'manual_locket',
+    })));
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mockedFetchOrders.mockResolvedValue({

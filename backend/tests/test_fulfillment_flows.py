@@ -95,6 +95,151 @@ class FulfillmentFlowsTestCase(unittest.TestCase):
         )
         self.assertEqual(status, "ok")
 
+    def _photobooth_plan(self, suffix):
+        env_patch = patch.dict(os.environ, {"LUNAKEY_API_KEY": "test-key", "LUNAKEY_ENABLED": "1"})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        return db.create_plan(
+            name="Locket Gold - Photobooth & Spotify Premium",
+            slug=f"photobooth-{suffix}", duration_days=180, price_vnd=30000,
+            supported_platforms="all", activation_provider="manual_locket",
+        )
+
+    def _photo_token(self, plan_id, username, has_gold=False):
+        profile = dict(uid=f"uid-{username}", username=username, has_gold=has_gold)
+        with patch("locket.providers.lunakey.LunaKeyClient.lookup", return_value=profile):
+            response = self.client.post("/api/lunakey/lookup", headers=self.headers,
+                json={"plan_id": plan_id, "username": username})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        return response.get_json()["lookup_token"]
+
+    def test_photobooth_uses_third_party_lookup_without_account_pool(self):
+        plan_id = self._photobooth_plan("lookup")
+        profile = dict(uid="photo-uid", username="photo.lookup", name="Photo User", has_gold=False)
+        with patch.dict(os.environ, {"LUNAKEY_API_KEY": "test-key", "LUNAKEY_ENABLED": "1"}), \
+             patch("locket.providers.lunakey.LunaKeyClient.lookup", return_value=profile) as lookup:
+            response = self.client.post("/api/lunakey/lookup", headers=self.headers,
+                json={"plan_id": plan_id, "username": "photo.lookup"})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        lookup.assert_called_once_with("photo.lookup")
+        self.assertEqual(response.get_json()["profile"]["uid"], "photo-uid")
+        self.assertTrue(response.get_json()["lookup_token"])
+
+    def test_photobooth_forces_manual_fulfillment_on_create_and_update(self):
+        plan_id = self._photobooth_plan("config")
+        plan = db.get_plan_by_id(plan_id, public=False)
+        self.assertEqual(plan["service_type"], "locket")
+        for platform in ("ios", "android"):
+            self.assertEqual(db.resolve_plan_fulfillment(plan, platform), "manual_contact")
+        db.update_plan(plan_id, ios_fulfillment_mode="auto_activation",
+                       android_fulfillment_mode="apk_download")
+        plan = db.get_plan_by_id(plan_id, public=False)
+        self.assertEqual(plan["ios_fulfillment_mode"], "manual_contact")
+        self.assertEqual(plan["android_fulfillment_mode"], "manual_contact")
+
+    def test_photobooth_requires_username_before_payment(self):
+        plan_id = self._photobooth_plan("username")
+        for endpoint in ("/api/orders/coin", "/api/payments/plan"):
+            response = self.client.post(endpoint, headers=self.headers, json={
+                "plan_id": plan_id, "platform": "ios",
+                "contact_zalo": "0912345678",
+                "contact_facebook": "https://facebook.com/flow.user",
+            })
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.get_json()["error"], "username_required")
+
+    def test_photobooth_accepts_either_contact_and_rejects_missing_or_invalid_contacts(self):
+        plan_id = self._photobooth_plan("either-contact")
+        cases = [({}, 400, "contact_required"),
+                 ({"contact_zalo": "0912345678"}, 200, None),
+                 ({"contact_facebook": "https://facebook.com/flow.user"}, 200, None),
+                 ({"contact_zalo": "bad", "contact_facebook": "https://facebook.com/flow.user"}, 400, "invalid_contact_zalo"),
+                 ({"contact_zalo": "0912345678", "contact_facebook": "https://example.com/user"}, 400, "invalid_contact_facebook")]
+        for i, (contacts, expected, error) in enumerate(cases):
+            with self.subTest(contacts=contacts), patch("locket.public.routes._gold_block_error", return_value=None):
+                response = self.client.post("/api/payments/plan", headers=self.headers, json={
+                    "plan_id": plan_id, "platform": "ios", "username": f"photo.contact.{i}",
+                    "lookup_token": self._photo_token(plan_id, f"photo.contact.{i}"), **contacts,
+                })
+                self.assertEqual(response.status_code, expected, response.get_json())
+                if error:
+                    self.assertEqual(response.get_json()["error"], error)
+
+    def test_photobooth_coin_checks_gold_and_waits_for_admin(self):
+        self._credit()
+        plan_id = self._photobooth_plan("coin")
+        payload = dict(plan_id=plan_id, platform="android", username="photobooth.coin",
+                       contact_zalo="0912345678", contact_facebook="https://facebook.com/flow.user",
+                       idempotency_key="photobooth-coin")
+        payload["lookup_token"] = self._photo_token(plan_id, "photobooth.coin")
+        with patch("locket.public.routes._gold_block_error", return_value=None) as check:
+            first = self.client.post("/api/orders/coin", headers=self.headers, json=payload)
+            self.assertEqual(first.status_code, 200, first.get_json())
+            check.assert_not_called()
+            replay = self.client.post("/api/orders/coin", headers=self.headers, json=payload)
+        self.assertEqual(replay.get_json()["activation_order_id"], first.get_json()["activation_order_id"])
+        order = db.get_activation_order_by_id(first.get_json()["activation_order_id"])
+        self.assertEqual(order["status"], "paid")
+        self.assertIsNone(order["queue_client_id"])
+        self.assertEqual(order["activation_provider_snapshot"], "manual_locket")
+        self.assertEqual(order["provider_uid"], "uid-photobooth.coin")
+        self.assertIsNone(db.get_provider_job_by_order(order["id"]))
+        for action, expected in (("start", "processing"), ("complete", "completed")):
+            response = self.client.post(f"/api/admin/orders/{order['id']}/{action}",
+                                        headers=self.admin_headers, json={"note": "Đã gửi DNS trực tiếp"})
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertEqual(response.get_json()["order"]["status"], expected)
+
+    def test_photobooth_qr_preserves_gold_block(self):
+        plan_id = self._photobooth_plan("gold")
+        with patch("locket.public.routes._gold_block_error", return_value=("already_gold_live", "Gold active")):
+            response = self.client.post("/api/payments/plan", headers=self.headers, json={
+                "plan_id": plan_id, "platform": "ios", "username": "photobooth.gold",
+                "contact_zalo": "0912345678", "contact_facebook": "https://facebook.com/flow.user",
+                "lookup_token": self._photo_token(plan_id, "photobooth.gold", has_gold=True),
+            })
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["error"], "existing_gold_not_supported")
+
+    def test_photobooth_qr_settlement_never_dispatches_and_filters_admin_orders(self):
+        plan_id = self._photobooth_plan("qr")
+        payload = dict(plan_id=plan_id, platform="ios", username="photobooth.qr",
+                       contact_zalo="0912345678", contact_facebook="https://facebook.com/flow.user",
+                       idempotency_key="photobooth-qr")
+        payload["lookup_token"] = self._photo_token(plan_id, "photobooth.qr")
+        with patch("locket.public.routes._gold_block_error", return_value=None):
+            response = self.client.post("/api/payments/plan", headers=self.headers, json=payload)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        data = response.get_json()
+        with patch.object(self.app.queue_manager, "add_to_queue") as enqueue:
+            status, _ = payment_service.confirm_payment(data["payment_id"], "PHOTO_QR_TX", self.app)
+            self.assertEqual(status, "ok")
+            enqueue.assert_not_called()
+        order = db.get_activation_order_by_id(data["activation_order_id"])
+        self.assertEqual(order["status"], "paid")
+        self.assertIsNone(db.get_provider_job_by_order(order["id"]))
+        filtered = self.client.get("/api/admin/orders?activation_provider=manual_locket", headers=self.admin_headers)
+        self.assertEqual(filtered.status_code, 200)
+        self.assertTrue(filtered.get_json()["items"])
+        self.assertTrue(all(o["activation_provider_snapshot"] == "manual_locket" for o in filtered.get_json()["items"]))
+        for action in ("start", "complete"):
+            self.assertEqual(self.client.post(f"/api/admin/orders/{order['id']}/{action}",
+                headers=self.admin_headers, json={}).status_code, 200)
+        download = self.client.post("/api/mobileconfig/download-ticket", headers=self.headers,
+                                    json={"activation_order_id": order["id"]})
+        self.assertEqual(download.status_code, 403)
+        self.assertEqual(download.get_json()["error"], "manual_dns_delivery")
+
+    def test_photobooth_payment_requires_valid_lookup_confirmation(self):
+        plan_id = self._photobooth_plan("confirmation")
+        for endpoint in ("/api/payments/plan", "/api/orders/coin"):
+            response = self.client.post(endpoint, headers=self.headers, json={
+                "plan_id": plan_id, "platform": "ios", "username": "unchecked",
+                "contact_zalo": "0912345678", "lookup_token": "invalid-token",
+            })
+            self.assertEqual(response.status_code, 409, response.get_json())
+            self.assertEqual(response.get_json()["error"], "lookup_confirmation_required")
+
     def test_manual_coin_requires_contact_and_is_idempotent(self):
         self._credit()
         missing = self.client.post(
@@ -478,7 +623,10 @@ class FulfillmentFlowsTestCase(unittest.TestCase):
             if ord_item.get("contact_zalo"):
                 self.assertIn("***", ord_item["contact_zalo"])
             if ord_item.get("fulfillment_mode_snapshot") in ("manual_contact", "apk_download"):
-                self.assertEqual(ord_item["locket_username"], "")
+                if ord_item.get("activation_provider_snapshot") == "manual_locket":
+                    self.assertTrue(ord_item["locket_username"])
+                else:
+                    self.assertEqual(ord_item["locket_username"], "")
 
     def test_platform_config_apk_metadata(self):
         cfg_res = self.client.get("/api/platform-config")

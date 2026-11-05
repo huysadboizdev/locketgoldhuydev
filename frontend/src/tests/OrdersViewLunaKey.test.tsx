@@ -55,6 +55,15 @@ const openFirstDetail = async () => {
 };
 
 describe('OrdersView LunaKey tracking', () => {
+  it('shows manual DNS delivery instead of automatic DNS or APK links for Photobooth orders', async () => {
+    mockOrders([makeOrder({ activation_provider_snapshot: 'manual_locket',
+      fulfillment_mode_snapshot: 'manual_contact', status: 'completed', contact_zalo: '0912345678' })]);
+    renderOrders();
+    const dialog = await openFirstDetail();
+    expect(dialog).toHaveTextContent('Admin đã xác nhận bàn giao DNS trực tiếp');
+    expect(dialog).not.toHaveTextContent('legacy.nextdns.io');
+    expect(dialog.querySelector('a[download]')).toBeNull();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mockedPlatformConfig.mockResolvedValue({

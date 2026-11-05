@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivationWizard } from '../pages/dashboard/ActivationWizard';
 import { OverlayProvider } from '../context/OverlayContext';
+import { purchaseSpotifyWithCoin, fetchSpotifyOrder } from '../api/spotify';
+vi.mock('../api/spotify', () => ({ purchaseSpotifyWithCoin: vi.fn(), fetchSpotifyOrder: vi.fn(), createSpotifyPayment: vi.fn(), fetchSpotifyPaymentStatus: vi.fn(), cancelSpotifyPayment: vi.fn(), renewSpotifyPayment: vi.fn() }));
 import { ToastProvider } from '../context/ToastContext';
 import type { PlanItem } from '../types/api';
 import {
@@ -108,6 +110,46 @@ describe('ActivationWizard LunaKey behavior', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    ['0912345678', ''], ['', 'https://facebook.com/photo.user'],
+    ['0912345678', 'https://facebook.com/photo.user'],
+  ])('checks Locket via third party and accepts manual contacts Zalo=%s Facebook=%s', async (zalo, facebook) => {
+    const plan = { ...legacyPlan, id: 99, name: 'Photobooth Pro', activation_provider: 'manual_locket',
+      ios_fulfillment_mode: 'manual_contact' } as PlanItem;
+    mockedUserInfo.mockResolvedValue({ success: true, data: {
+      uid: 'photo-uid', username: 'photo.user', first_name: 'Photo', last_name: 'User', profile_picture_url: '',
+    } });
+    mockedGoldCheck.mockResolvedValue({ success: true, is_gold: false, already_registered: false,
+      blocked: false, error: null, is_renewal: false });
+    mockedLookup.mockResolvedValue({ success: true, lookup_token: 'photo-token', profile: {
+      uid: 'photo-uid', username: 'photo.user', name: 'Photo User', has_gold: false,
+    } });
+    renderWizard([plan]);
+    await selectPlan('Photobooth Pro');
+    enterUsername('photo.user');
+    clickVerify();
+    await screen.findByText(/@photo.user/);
+    expect(mockedUserInfo).not.toHaveBeenCalled();
+    expect(mockedGoldCheck).not.toHaveBeenCalled();
+    expect(mockedLookup).toHaveBeenCalledWith(99, 'photo.user');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục.*liên hệ/ }));
+    expect(screen.getByLabelText(/Số điện thoại Zalo/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin sẽ gửi DNS thủ công/)).toBeInTheDocument();
+    expect(screen.queryByText('legacy.nextdns.io')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tiếp tục thanh toán/ })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/), { target: { value: zalo } });
+    fireEvent.change(screen.getByLabelText(/Link Facebook liên hệ/), { target: { value: facebook } });
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
+    mockedPurchaseCoin.mockResolvedValue({ success: true, activation_order_id: 99, status: 'paid',
+      fulfillment_mode: 'manual_contact', client_id: null } as any);
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/ }));
+    expect(await screen.findByText('Đã gửi đơn tới Admin!')).toBeInTheDocument();
+    expect(mockedPurchaseCoin).toHaveBeenCalledWith(expect.objectContaining({ plan_id: 99,
+      username: 'photo.user', contact_zalo: zalo, contact_facebook: facebook, lookup_token: 'photo-token' }));
+    expect(mockedQueueStatus).not.toHaveBeenCalled();
+    expect(screen.queryByText('legacy.nextdns.io')).not.toBeInTheDocument();
   });
 
   it('resolves the profile through the provider lookup (no legacy user/gold check)', async () => {
@@ -512,5 +554,55 @@ describe('ActivationWizard LunaKey behavior', () => {
     expect(downloadBtn).toHaveAttribute('href', 'https://dns.lunakey.net/dns.mobileconfig');
     const guideLink = screen.getByRole('link', { name: /Xem hướng dẫn cài đặt 3 bước/i });
     expect(guideLink).toHaveAttribute('href', '/dns');
+  });
+});
+
+
+describe('Spotify Premium checkout', () => {
+  const spotifyPlan = {
+    ...legacyPlan, id: 88, name: 'Spotify Premium', slug: 'spotify-premium',
+    service_type: 'spotify', supported_platforms: 'all', ios_fulfillment_mode: 'manual_contact', android_fulfillment_mode: 'manual_contact',
+  } as PlanItem;
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('requires Spotify identity and allows both contact fields to be empty before payment', async () => {
+    renderWizard([spotifyPlan]);
+    await selectPlan('Spotify Premium');
+    const next = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
+    expect(next).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Liên kết hồ sơ Spotify/), { target: { value: 'https://open.spotify.com/user/listener' } });
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    expect(await screen.findByText(/Chọn phương thức thanh toán/)).toBeInTheDocument();
+    expect(mockedLookup).not.toHaveBeenCalled();
+    expect(mockedGoldCheck).not.toHaveBeenCalled();
+    expect(mockedPurchaseCoin).not.toHaveBeenCalled();
+  });
+
+  it('shows the waiting message after confirmed Coin payment', async () => {
+    vi.mocked(purchaseSpotifyWithCoin).mockResolvedValue({ success: true, activation_order_id: 88,
+      order: { id: 88, status: 'processing', spotify_uid: 'listener' }, status: 'processing' } as any);
+    renderWizard([spotifyPlan]);
+    await selectPlan('Spotify Premium');
+    fireEvent.change(screen.getByLabelText(/Liên kết hồ sơ Spotify/), { target: { value: 'https://open.spotify.com/user/listener' } });
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/i }));
+    expect(await screen.findByText(/30 phút đến 1 giờ/)).toBeInTheDocument();
+    expect(screen.getByText(/Bạn chưa cung cấp Zalo hoặc Facebook/)).toBeInTheDocument();
+    expect(purchaseSpotifyWithCoin).toHaveBeenCalledWith(expect.objectContaining({ spotify_uid: 'listener', contact_zalo: '', contact_facebook: '' }));
+    expect(mockedPurchaseCoin).not.toHaveBeenCalled();
+  });
+
+  it('reminds customers with optional contacts to check message requests', async () => {
+    vi.mocked(purchaseSpotifyWithCoin).mockResolvedValue({ success: true, activation_order_id: 89,
+      order: { id: 89, status: 'processing', spotify_uid: 'listener' }, status: 'processing' } as any);
+    renderWizard([spotifyPlan]);
+    await selectPlan('Spotify Premium');
+    fireEvent.change(screen.getByLabelText(/Liên kết hồ sơ Spotify/), { target: { value: 'https://open.spotify.com/user/listener' } });
+    fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/), { target: { value: '0912345678' } });
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/i }));
+    expect(await screen.findByText(/bao gồm mục tin nhắn chờ/)).toBeInTheDocument();
   });
 });

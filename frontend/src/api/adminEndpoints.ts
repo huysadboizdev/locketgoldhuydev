@@ -84,6 +84,8 @@ export interface FetchOrdersParams {
   status?: string;
   platform?: string;
   fulfillment_mode?: string;
+  service_type?: string;
+  activation_provider?: string;
   page?: number;
   limit?: number;
 }
@@ -94,6 +96,8 @@ export async function fetchAdminOrders(params: FetchOrdersParams = {}): Promise<
   if (params.status) sp.set('status', params.status);
   if (params.platform) sp.set('platform', params.platform);
   if (params.fulfillment_mode) sp.set('fulfillment_mode', params.fulfillment_mode);
+  if (params.service_type) sp.set('service_type', params.service_type);
+  if (params.activation_provider) sp.set('activation_provider', params.activation_provider);
   if (params.page) sp.set('page', String(params.page));
   if (params.limit) sp.set('limit', String(params.limit));
   const query = sp.toString();

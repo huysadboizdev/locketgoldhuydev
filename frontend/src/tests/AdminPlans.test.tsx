@@ -42,6 +42,15 @@ const openCreatePlan = async () => {
 };
 
 describe('AdminPlans create modal', () => {
+  it('creates a manual Locket module plan with both platform modes fixed to admin processing', async () => {
+    mockedFetchAdminPlans.mockResolvedValue({ success: true, plans: [] });
+    await openCreatePlan();
+    fireEvent.change(screen.getByLabelText('Nguồn kích hoạt (Provider)'), { target: { value: 'manual_locket' } });
+    expect(screen.getByLabelText('Luồng xử lý iOS')).toHaveValue('manual_contact');
+    expect(screen.getByLabelText('Luồng xử lý Android')).toHaveValue('manual_contact');
+    expect(screen.getByLabelText('Luồng xử lý iOS')).toBeDisabled();
+    expect(screen.getByText(/Admin sẽ gửi DNS thủ công/)).toBeInTheDocument();
+  });
   beforeEach(() => {
     document.documentElement.classList.remove('dark', 'light');
     document.documentElement.classList.add('light');

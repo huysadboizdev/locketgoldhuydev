@@ -74,6 +74,7 @@ def _order_message(
     mode = order.get("fulfillment_mode_snapshot") or "auto_activation"
     payment_method = order.get("payment_method") or "coin"
     needs_admin = mode == "manual_contact"
+    is_spotify = order.get('service_type_snapshot') == 'spotify'
 
     title = "ĐƠN MỚI · CẦN ADMIN XỬ LÝ" if needs_admin else "ĐƠN HÀNG ĐÃ THANH TOÁN"
     status = "Chờ Admin liên hệ" if needs_admin else {
@@ -114,7 +115,7 @@ def _order_message(
         "",
         f"<b>Mã đơn:</b> <code>#{_escape(order.get('id'))}</code>",
         f"<b>Gói:</b> {_escape(order.get('plan_name_snapshot'))}",
-        f"<b>Nền tảng:</b> {_escape(platform)}",
+        *([] if is_spotify else [f"<b>Nền tảng:</b> {_escape(platform)}"]),
         f"<b>Xử lý:</b> {_escape(fulfillment)}",
         "",
         f"<b>Thanh toán:</b> {_escape(payment_label)}",
@@ -142,7 +143,13 @@ def _order_message(
         ]
     )
 
-    if order.get("locket_username"):
+    if is_spotify:
+        uid = order.get('spotify_uid') or ''
+        lines.append(f"<b>UID Spotify:</b> <code>{_escape(uid)}</code>")
+        from urllib.parse import quote
+        lines.append(f"<b>Hồ sơ Spotify:</b> https://open.spotify.com/user/{quote(str(uid), safe='')}")
+        lines.append('<b>Thời gian xử lý:</b> 30 phút–1 giờ')
+    elif order.get("locket_username"):
         lines.append(f"<b>Locket:</b> @{_escape(order.get('locket_username'))}")
     if needs_admin:
         lines.extend(

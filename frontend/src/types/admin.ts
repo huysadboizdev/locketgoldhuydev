@@ -142,6 +142,11 @@ export interface AdminUserDetailResponse {
 }
 
 export interface AdminActivationOrder {
+  spotify_uid?: string | null;
+  service_type_snapshot?: 'locket' | 'spotify';
+  paid_at?: number | null;
+  auto_complete_at?: number | null;
+  completion_source?: 'manual' | 'automatic' | null;
   id: number;
   user_id: number;
   username?: string;
@@ -172,7 +177,7 @@ export interface AdminActivationOrder {
   created_at: number;
   updated_at: number;
   // Provider (LunaKey) snapshot + job state (admin-only view).
-  activation_provider_snapshot?: 'legacy_locket' | 'lunakey';
+  activation_provider_snapshot?: 'legacy_locket' | 'lunakey' | 'manual_locket';
   provider_category_snapshot?: string | null;
   warranty_months_snapshot?: number | null;
   warranty_policy_snapshot?: string | null;
@@ -214,6 +219,9 @@ export interface AdminPaymentsListResponse {
 }
 
 export interface AdminPlanItem {
+  duration_value?: number | null;
+  duration_unit?: 'day' | 'month' | 'year' | null;
+  service_type?: 'locket' | 'spotify';
   id: number;
   name: string;
   slug: string;
@@ -230,7 +238,7 @@ export interface AdminPlanItem {
   inventory_status: 'in_stock' | 'out_of_stock';
   ios_fulfillment_mode: 'auto_activation' | 'manual_contact' | 'disabled';
   android_fulfillment_mode: 'apk_download' | 'manual_contact' | 'disabled';
-  activation_provider?: 'legacy_locket' | 'lunakey';
+  activation_provider?: 'legacy_locket' | 'lunakey' | 'manual_locket';
   provider_category?: string | null;
   warranty_months?: number | null;
   warranty_policy?: string | null;

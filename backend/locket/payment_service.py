@@ -213,6 +213,12 @@ def dispatch_paid_activation_order(order_id, app=None):
 
     mode = act_row.get("fulfillment_mode_snapshot") or "auto_activation"
     provider = act_row.get("activation_provider_snapshot") or "legacy_locket"
+    if provider == "manual_locket":
+        # Admin sends DNS directly; never dispatch a provider or account job.
+        return ("ok", dict(act_row))
+    if act_row.get('service_type_snapshot') == 'spotify':
+        # Spotify fulfillment never enters a Locket provider or account queue.
+        return ('ok', dict(act_row))
 
     # Third-party providers (LunaKey) use a durable job outbox instead of the
     # Locket account queue. Fulfillment mode is unchanged ('auto_activation').

@@ -70,6 +70,14 @@ def idempotency_window_seconds():
 def plan_readiness(plan, client=None):
     """Return a list of reasons a plan cannot be sold yet (empty = sellable)."""
     issues = []
+    if plan_provider(plan) == "manual_locket":
+        # This module only uses the profile lookup. Product categories, balance
+        # and automatic-purchase pause state do not govern manual fulfillment.
+        if not lunakey.is_configured():
+            issues.append("api_key_missing")
+        elif not lunakey.is_enabled():
+            issues.append("provider_disabled")
+        return issues
     if plan_provider(plan) != PROVIDER_LUNAKEY:
         return issues
     raw_category = plan.get("provider_category")
@@ -195,7 +203,7 @@ def lookup_and_confirm(user_id, plan, username, client=None):
         raise ProviderError("username_required", "Vui lòng nhập tài khoản hoặc link Locket.")
 
     provider = plan_provider(plan)
-    if provider != PROVIDER_LUNAKEY:
+    if provider not in (PROVIDER_LUNAKEY, "manual_locket"):
         raise ProviderError("invalid_provider", "Gói này không dùng nguồn LunaKey.")
 
     active_client = client or lunakey.LunaKeyClient()

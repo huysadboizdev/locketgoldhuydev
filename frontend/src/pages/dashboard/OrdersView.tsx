@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
+import { SPOTIFY_WAIT_MESSAGE, SPOTIFY_CONTACT_MESSAGE, SPOTIFY_NO_CONTACT_MESSAGE } from '../../utils/spotify';
+import { fetchSpotifyOrders } from '../../api/spotify';
 import {
   ActivationOrder,
   PublicDnsConfig,
@@ -49,6 +52,8 @@ const maskZalo = (phone?: string | null): string => {
 };
 
 const formatAccount = (order: ActivationOrder): string => {
+  if (order.service_type_snapshot === 'spotify') return `Spotify: ${order.spotify_uid || '—'}`;
+  if (order.activation_provider_snapshot === 'manual_locket') return order.locket_username ? `@${order.locket_username}` : '—';
   if (order.fulfillment_mode_snapshot === 'manual_contact') {
     return `Zalo ${maskZalo(order.contact_zalo)}`;
   }
@@ -73,6 +78,10 @@ const orderStatusLabel = (order: ActivationOrder) => {
 };
 
 export const OrdersView: React.FC = () => {
+  const [service, setService] = useState<'locket' | 'spotify'>('locket');
+  const serviceRef = useRef(service);
+  serviceRef.current = service;
+  const requestGeneration = useRef(0);
   const [orders, setOrders] = useState<ActivationOrder[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(0);
@@ -87,18 +96,20 @@ export const OrdersView: React.FC = () => {
   const [ticketError, setTicketError] = useState<string | null>(null);
 
   const loadOrders = useCallback(async (p: number, silent = false) => {
+    const generation = ++requestGeneration.current;
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetchUserOrders(limit, p * limit);
-      if (res && res.success) {
+      const res = await (service === 'spotify' ? fetchSpotifyOrders : fetchUserOrders)(limit, p * limit);
+      if (res && res.success && serviceRef.current === service && generation === requestGeneration.current) {
         setOrders(res.items);
+        setSelectedOrder((previous) => previous ? res.items.find((item) => item.id === previous.id) || previous : null);
         setTotalOrders(res.pagination.total);
       }
     } catch {}
     finally {
-      if (!silent) setIsLoading(false);
+      if (!silent && generation === requestGeneration.current) setIsLoading(false);
     }
-  }, []);
+  }, [service]);
 
   useEffect(() => {
     loadOrders(page);
@@ -156,10 +167,10 @@ export const OrdersView: React.FC = () => {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-bold text-zinc-900 dark:text-white">
-            Đơn kích hoạt Locket Gold
+            {service === 'spotify' ? 'Đơn Spotify Premium' : 'Đơn kích hoạt Locket Gold'}
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Theo dõi trạng thái, tiến trình kích hoạt và lấy hướng dẫn theo thiết bị.
+            {service === 'spotify' ? 'Theo dõi đơn Spotify và thông tin hỗ trợ.' : 'Theo dõi trạng thái, tiến trình kích hoạt và lấy hướng dẫn theo thiết bị.'}
           </p>
         </div>
         <button
@@ -172,6 +183,7 @@ export const OrdersView: React.FC = () => {
         </button>
       </div>
 
+      <div className="flex gap-2" aria-label="Loại đơn hàng">{(['locket', 'spotify'] as const).map((value) => <button key={value} type="button" aria-pressed={service === value} onClick={() => { setService(value); setOrders([]); setPage(0); setSelectedOrder(null); }} className={`rounded-full px-4 py-2 text-xs font-bold ${service === value ? 'bg-emerald-600 text-white' : 'bg-zinc-100 dark:bg-zinc-800'}`}>{value === 'spotify' ? 'Spotify Premium' : 'Locket Gold'}</button>)}</div>
       {isLoading ? (
         <div className="py-12 text-center text-xs text-zinc-400">
           <Loader2 className="h-5 w-5 animate-spin text-amber-500 mx-auto mb-2" />
@@ -209,10 +221,9 @@ export const OrdersView: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2 rounded-2xl bg-zinc-50 dark:bg-zinc-950/50 p-3 text-[11px]">
                   <div>
-                    <span className="block text-zinc-400">Thiết bị</span>
+                    <span className="block text-zinc-400">{service === 'spotify' ? 'Dịch vụ' : 'Thiết bị'}</span>
                     <span className="mt-0.5 flex items-center gap-1 font-semibold text-zinc-700 dark:text-zinc-300">
-                      {ord.platform === 'ios' ? <Apple className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}
-                      {ord.platform === 'ios' ? 'iPhone/iPad' : 'Android'}
+                      {service === 'spotify' ? 'Spotify Premium' : <>{ord.platform === 'ios' ? <Apple className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}{ord.platform === 'ios' ? 'iPhone/iPad' : 'Android'}</>}
                     </span>
                   </div>
                   <div className="text-right">
@@ -264,7 +275,7 @@ export const OrdersView: React.FC = () => {
                       {formatAccount(ord)}
                     </td>
                     <td className="py-3.5 px-4">
-                      {ord.platform === 'ios' ? (
+                      {service === 'spotify' ? <span className="text-xs text-emerald-600">Spotify Premium</span> : ord.platform === 'ios' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
                           <Apple className="h-3 w-3" />
                           <span>iOS</span>
@@ -417,9 +428,9 @@ export const OrdersView: React.FC = () => {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Thiết bị:</span>
+                <span className="text-zinc-500">{service === 'spotify' ? 'Dịch vụ:' : 'Thiết bị:'}</span>
                 <span className="font-semibold text-zinc-800 dark:text-zinc-200 uppercase">
-                  {selectedOrder.platform === 'ios' ? 'iPhone/iPad (iOS)' : 'Android'}
+                  {service === 'spotify' ? 'Spotify Premium' : selectedOrder.platform === 'ios' ? 'iPhone/iPad (iOS)' : 'Android'}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -522,9 +533,19 @@ export const OrdersView: React.FC = () => {
                 <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-bold text-xs">
                   <CheckCircle2 className="h-4 w-4" /> Đơn do Admin xử lý
                 </div>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300">
-                  Admin sẽ chủ động liên hệ qua số Zalo <strong>{maskZalo(selectedOrder.contact_zalo)}</strong> hoặc liên kết Facebook bạn đã cung cấp để hỗ trợ kích hoạt.
-                </p>
+                {selectedOrder.activation_provider_snapshot === 'manual_locket' && <>
+                  <p className="text-xs font-bold text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_NAME}</p>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">{selectedOrder.status === 'completed' ? 'Admin đã xác nhận bàn giao DNS trực tiếp. Vui lòng kiểm tra Zalo/Facebook của bạn.' : ['paid', 'processing'].includes(selectedOrder.status) ? MANUAL_LOCKET_WAIT_MESSAGE : `Trạng thái đơn: ${orderStatusLabel(selectedOrder)}.`}</p>
+                </>}
+                {selectedOrder.activation_provider_snapshot !== 'manual_locket' && <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                  {selectedOrder.service_type_snapshot === 'spotify'
+                    ? (['paid', 'processing'].includes(selectedOrder.status) ? SPOTIFY_WAIT_MESSAGE : `Trạng thái đơn Spotify: ${orderStatusLabel(selectedOrder)}.`)
+                    : <>Admin sẽ chủ động liên hệ qua số Zalo <strong>{maskZalo(selectedOrder.contact_zalo)}</strong> hoặc liên kết Facebook bạn đã cung cấp để hỗ trợ kích hoạt.</>}
+                </p>}
+                {selectedOrder.service_type_snapshot === 'spotify' && <>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">{selectedOrder.contact_zalo || selectedOrder.contact_facebook ? SPOTIFY_CONTACT_MESSAGE : SPOTIFY_NO_CONTACT_MESSAGE}</p>
+                  <a className="text-xs text-emerald-600 hover:underline" href={`https://open.spotify.com/user/${encodeURIComponent(selectedOrder.spotify_uid || '')}`} target="_blank" rel="noopener noreferrer">Mở hồ sơ Spotify: {selectedOrder.spotify_uid}</a>
+                </>}
                 {selectedOrder.contact_facebook && (
                   <a href={selectedOrder.contact_facebook} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline">
                     <span>Mở liên kết Facebook đã gửi</span>

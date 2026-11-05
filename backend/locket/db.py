@@ -758,6 +758,8 @@ def init(force=False):
         plan_cols = {
             r["name"] for r in conn.execute("PRAGMA table_info(plans)").fetchall()
         }
+        if "service_type" not in plan_cols:
+            conn.execute("ALTER TABLE plans ADD COLUMN service_type TEXT NOT NULL DEFAULT 'locket'")
         added_plan_flow = False
         if "ios_fulfillment_mode" not in plan_cols:
             conn.execute(
@@ -790,6 +792,10 @@ def init(force=False):
             r["name"] for r in conn.execute("PRAGMA table_info(activation_orders)").fetchall()
         }
         order_additions = {
+            "service_type_snapshot": "TEXT NOT NULL DEFAULT 'locket'",
+            "paid_at": "REAL",
+            "auto_complete_at": "REAL",
+            "completion_source": "TEXT",
             "fulfillment_mode_snapshot": "TEXT NOT NULL DEFAULT 'auto_activation'",
             "contact_zalo": "TEXT",
             "contact_facebook": "TEXT",
@@ -805,6 +811,10 @@ def init(force=False):
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_act_orders_fulfillment_status "
             "ON activation_orders(fulfillment_mode_snapshot, status)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_spotify_completion_due "
+            "ON activation_orders(service_type_snapshot, status, auto_complete_at)"
         )
 
         # Idempotent migration for coupon snapshots in activation_orders
@@ -858,6 +868,8 @@ def init(force=False):
         )
 
         _migrate_provider_columns(conn)
+        from .spotify.service import migrate as migrate_spotify
+        migrate_spotify(conn)
 
         _migrate_legacy_files(conn)
         _initialized = True
@@ -1942,6 +1954,8 @@ def resolve_plan_fulfillment(plan, platform):
         raise ValueError("invalid_platform")
     if plan.get("supported_platforms") not in ("all", platform):
         raise ValueError("platform_not_supported")
+    if plan.get("activation_provider") == "manual_locket":
+        return "manual_contact"
     mode = plan.get(f"{platform}_fulfillment_mode")
     if not mode:
         mode = "auto_activation" if platform == "ios" else "disabled"
@@ -1949,7 +1963,7 @@ def resolve_plan_fulfillment(plan, platform):
         raise ValueError("fulfillment_disabled")
     return mode
 
-VALID_ACTIVATION_PROVIDERS = {"legacy_locket", "lunakey"}
+VALID_ACTIVATION_PROVIDERS = {"legacy_locket", "lunakey", "manual_locket"}
 
 
 def validate_plan_provider(activation_provider, provider_category=None, warranty_months=None,
@@ -1980,8 +1994,27 @@ def create_plan(name, slug, short_description="", duration_days=30, price_vnd=10
     price_vnd must be integer > 0 and divisible by 1000.
     features can be a list or a JSON string.
     """
+    service_type = kwargs.get("service_type", "locket")
+    if service_type not in ("locket", "spotify"):
+        raise ValueError("invalid service_type")
     if "platform" in kwargs:
         supported_platforms = kwargs["platform"]
+    if service_type == "spotify":
+        from .spotify.service import duration_fields, DEFAULT_DESCRIPTION
+        duration_value, duration_unit, duration_days = duration_fields(
+            kwargs.get('duration_value') if kwargs.get('duration_value') is not None else duration_days,
+            kwargs.get('duration_unit') or 'day')
+        short_description = short_description or DEFAULT_DESCRIPTION
+        activation_provider = "legacy_locket"
+        ios_fulfillment_mode = "disabled" if supported_platforms == "android" else "manual_contact"
+        android_fulfillment_mode = "disabled" if supported_platforms == "ios" else "manual_contact"
+    if activation_provider == "manual_locket":
+        if service_type != "locket":
+            raise ValueError("Manual Locket plans must use service_type=locket")
+        ios_fulfillment_mode = "disabled" if supported_platforms == "android" else "manual_contact"
+        android_fulfillment_mode = "disabled" if supported_platforms == "ios" else "manual_contact"
+        provider_category = warranty_months = warranty_policy = None
+        allow_existing_gold = 0
     if "price_coin" in kwargs and (price_vnd is None or price_vnd == 10000):
         price_vnd = int(kwargs["price_coin"]) * 1000
     if "description" in kwargs and not short_description:
@@ -2018,8 +2051,8 @@ def create_plan(name, slug, short_description="", duration_days=30, price_vnd=10
             features_json, supported_platforms, ios_fulfillment_mode, android_fulfillment_mode,
             is_active, is_popular, sort_order,
             inventory_status, activation_provider, provider_category, warranty_months,
-            warranty_policy, allow_existing_gold, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            warranty_policy, allow_existing_gold, created_at, updated_at, service_type, duration_value, duration_unit)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             name.strip(),
             slug.strip().lower(),
@@ -2042,6 +2075,9 @@ def create_plan(name, slug, short_description="", duration_days=30, price_vnd=10
             1 if allow_existing_gold else 0,
             now,
             now,
+            service_type,
+            duration_value if service_type == 'spotify' else None,
+            duration_unit if service_type == 'spotify' else None,
         ),
     )
     return cursor.lastrowid
@@ -2055,11 +2091,34 @@ def update_plan(plan_id, **kwargs):
         "is_active", "is_popular", "sort_order", "inventory_status",
         "ios_fulfillment_mode", "android_fulfillment_mode",
         "activation_provider", "provider_category", "warranty_months",
-        "warranty_policy", "allow_existing_gold", "requires_dns_profile",
+        "warranty_policy", "allow_existing_gold", "requires_dns_profile", "service_type", "duration_value", "duration_unit",
     }
     current = get_plan_by_id(plan_id, public=False)
     if not current:
         return False
+    service_type = kwargs.get("service_type", current.get("service_type", "locket"))
+    if service_type not in ("locket", "spotify"):
+        raise ValueError("invalid service_type")
+    if service_type == "spotify":
+        from .spotify.service import duration_fields, DEFAULT_DESCRIPTION
+        if 'duration_value' in kwargs or 'duration_unit' in kwargs:
+            value, unit, days = duration_fields(kwargs.get('duration_value', current.get('duration_value') or current['duration_days']),
+                kwargs.get('duration_unit', current.get('duration_unit') or 'day'))
+            kwargs.update(duration_value=value, duration_unit=unit, duration_days=days)
+        elif 'duration_days' in kwargs:
+            kwargs.update(duration_value=kwargs['duration_days'], duration_unit='day')
+        if 'short_description' in kwargs and not kwargs['short_description']:
+            kwargs['short_description'] = DEFAULT_DESCRIPTION
+        target_platform = kwargs.get("supported_platforms", current["supported_platforms"])
+        kwargs.update(activation_provider="legacy_locket",
+            ios_fulfillment_mode="disabled" if target_platform == "android" else "manual_contact",
+            android_fulfillment_mode="disabled" if target_platform == "ios" else "manual_contact")
+    if kwargs.get("activation_provider", current.get("activation_provider")) == "manual_locket":
+        target_platform = kwargs.get("supported_platforms", current["supported_platforms"])
+        kwargs.update(ios_fulfillment_mode="disabled" if target_platform == "android" else "manual_contact",
+                      android_fulfillment_mode="disabled" if target_platform == "ios" else "manual_contact",
+                      provider_category=None, warranty_months=None, warranty_policy=None,
+                      allow_existing_gold=0)
     candidate_platform = kwargs.get("supported_platforms", current["supported_platforms"])
     candidate_ios = kwargs.get("ios_fulfillment_mode", current.get("ios_fulfillment_mode", "auto_activation"))
     candidate_android = kwargs.get("android_fulfillment_mode", current.get("android_fulfillment_mode", "disabled"))
@@ -2773,6 +2832,8 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
                     "UPDATE activation_orders SET status = ?, updated_at = ? WHERE id = ?",
                     (next_status, now, act_row["id"]),
                 )
+                from .spotify_service import start_paid_order
+                start_paid_order(conn, act_row["id"], now)
 
         # Confirm any reserved coupon redemption for this payment order
         from . import coupon_service
@@ -2930,6 +2991,7 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transf
             ),
         )
         new_id = cursor.lastrowid
+        conn.execute('UPDATE payment_orders SET service_type=? WHERE id=?', (row.get('service_type', 'locket'), new_id))
 
         # Transfer existing coupon redemption to new payment order without duplicating
         if redemption:
@@ -3049,7 +3111,7 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
                                    provider_category=None, warranty_months=None,
                                    warranty_policy=None, provider_uid=None,
                                    provider_username=None, provider_profile_json=None,
-                                   request_fingerprint=None):
+                                   request_fingerprint=None, validated_service_type=None, spotify_uid=None):
     """Debit Coin and create exactly one activation order in one transaction.
 
     The fulfillment mode is resolved again from the persisted plan so callers
@@ -3068,6 +3130,17 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             conn.execute("ROLLBACK")
             return ("error", "plan_unavailable")
         plan = _format_plan_row(plan_row, public=False)
+        if validated_service_type is not None and plan['service_type'] != validated_service_type:
+            conn.execute("ROLLBACK")
+            return ("error", "service_type_changed")
+        if plan.get('service_type') == 'spotify':
+            from .spotify_service import normalize_account
+            try:
+                spotify_uid = normalize_account(spotify_uid)
+                locket_username = ""
+            except ValueError:
+                conn.execute("ROLLBACK")
+                return ("error", "invalid_spotify_account")
         if plan.get("inventory_status") == "out_of_stock":
             conn.execute("ROLLBACK")
             return ("error", "out_of_stock")
@@ -3110,9 +3183,9 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             key = str(locket_username).strip().lower()
             prior = conn.execute(
                 """SELECT id, status FROM activation_orders
-                   WHERE LOWER(locket_username)=? AND status IN ('paid','awaiting_queue','queued','processing')
+                   WHERE LOWER(locket_username)=? AND service_type_snapshot=? AND status IN ('paid','awaiting_queue','queued','processing')
                    ORDER BY id DESC LIMIT 1""",
-                (key,),
+                (key, plan.get("service_type", "locket")),
             ).fetchone()
             if prior:
                 conn.execute("ROLLBACK")
@@ -3161,6 +3234,7 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
                 and existing_order["platform"] == platform
                 and existing_order["fulfillment_mode_snapshot"] == resolved_mode
                 and (existing_order["locket_username"] or "") == (locket_username or "").strip()
+                and (existing_order["spotify_uid"] or "") == (spotify_uid or "")
                 and (existing_order["contact_zalo"] or "") == (contact_zalo or "").strip()
                 and (existing_order["contact_facebook"] or "") == (contact_facebook or "").strip()
                 and (existing_order["coupon_code_snapshot"] or "") == (normalized_coupon_code or "")
@@ -3173,6 +3247,11 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
                 "order": dict(existing_order),
                 "remaining_balance": existing_tx["balance_after"],
             })
+
+        if spotify_uid and conn.execute("""SELECT 1 FROM activation_orders
+            WHERE service_type_snapshot='spotify' AND spotify_uid=? AND status IN ('paid','processing')""", (spotify_uid,)).fetchone():
+            conn.execute('ROLLBACK')
+            return ('error', 'duplicate_in_progress')
 
         # Resolve coupon quote only for a new purchase.
         coupon_info = None
@@ -3252,6 +3331,8 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             ),
         )
         order_id = cursor.lastrowid
+        from .spotify_service import stamp_order
+        stamp_order(conn, order_id, plan, paid_at=now, spotify_uid=spotify_uid)
         balance_after = balance_before - price_coin
         conn.execute(
             "UPDATE wallets SET balance_coin = ?, updated_at = ? WHERE user_id = ?",
@@ -3388,6 +3469,8 @@ def create_activation_order(user_id, plan_id, payment_method='coin', platform='i
             provider_profile_json,
         ),
     )
+    from .spotify_service import stamp_order
+    stamp_order(conn, cursor.lastrowid, plan, paid_at=now if initial_status in ('paid', 'processing') else None, spotify_uid=kwargs.get('spotify_uid'))
     return cursor.lastrowid
 
 
@@ -3455,7 +3538,8 @@ def has_in_flight_order_for_locket_username(username):
     conn = get_conn()
     row = conn.execute(
         """SELECT id, status, locket_username, created_at FROM activation_orders
-           WHERE LOWER(locket_username)=? AND status IN ('paid','awaiting_queue','queued','processing')
+           WHERE LOWER(locket_username)=? AND service_type_snapshot='locket'
+             AND status IN ('paid','awaiting_queue','queued','processing')
            ORDER BY id DESC LIMIT 1""",
         (key,),
     ).fetchone()
@@ -3482,7 +3566,8 @@ def has_gold_history_for_locket_username(username):
     conn = get_conn()
     row = conn.execute(
         """SELECT id, status, locket_username, created_at FROM activation_orders
-           WHERE LOWER(locket_username)=? AND status IN ('completed','failed','cancelled','refunded')
+           WHERE LOWER(locket_username)=? AND service_type_snapshot='locket'
+             AND status IN ('completed','failed','cancelled','refunded')
            ORDER BY id DESC LIMIT 1""",
         (key,),
     ).fetchone()
@@ -3511,7 +3596,7 @@ def get_activation_order_by_payment_code(payment_code):
     return dict(row2) if row2 else None
 
 
-def list_activation_orders_by_user(user_id, limit=20, offset=0):
+def list_activation_orders_by_user(user_id, limit=20, offset=0, service_type="locket"):
     try:
         limit = max(1, min(50, int(limit)))
         offset = max(0, int(offset))
@@ -3521,17 +3606,17 @@ def list_activation_orders_by_user(user_id, limit=20, offset=0):
 
     conn = get_conn()
     total_row = conn.execute(
-        "SELECT COUNT(*) as cnt FROM activation_orders WHERE user_id = ?",
-        (user_id,),
+        "SELECT COUNT(*) as cnt FROM activation_orders WHERE user_id = ? AND service_type_snapshot = ?",
+        (user_id, service_type),
     ).fetchone()
     total = total_row["cnt"] if total_row else 0
 
     rows = conn.execute(
         """SELECT * FROM activation_orders
-           WHERE user_id = ?
+           WHERE user_id = ? AND service_type_snapshot = ?
            ORDER BY created_at DESC, id DESC
            LIMIT ? OFFSET ?""",
-        (user_id, limit, offset),
+        (user_id, service_type, limit, offset),
     ).fetchall()
 
     return {
@@ -3613,6 +3698,8 @@ def admin_transition_manual_order(order_id, action, admin_user_id, note=None,
             return ("error", "not_manual_contact")
 
         expected_status, next_status = transitions[action]
+        if row["service_type_snapshot"] == "spotify" and action == "complete" and row["status"] == "paid":
+            expected_status = "paid"
         if row["status"] == next_status:
             conn.execute("COMMIT")
             return ("idempotent", before)
@@ -3626,6 +3713,8 @@ def admin_transition_manual_order(order_id, action, admin_user_id, note=None,
                WHERE id = ?""",
             (next_status, note or row["admin_note"], admin_user_id, now, now, order_id),
         )
+        if next_status == "completed" and row["service_type_snapshot"] == "spotify":
+            conn.execute("UPDATE activation_orders SET completion_source='manual' WHERE id=?", (order_id,))
         updated = conn.execute(
             "SELECT * FROM activation_orders WHERE id = ?", (order_id,)
         ).fetchone()
@@ -3650,10 +3739,11 @@ def admin_transition_manual_order(order_id, action, admin_user_id, note=None,
 
 
 def get_manual_pending_orders_count() -> int:
-    """Return count of manual_contact activation orders currently waiting in 'paid' status."""
+    """Count paid manual orders and Spotify orders awaiting admin completion."""
     conn = get_conn()
     row = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM activation_orders WHERE fulfillment_mode_snapshot = 'manual_contact' AND status = 'paid'"
+        """SELECT COUNT(*) AS cnt FROM activation_orders WHERE fulfillment_mode_snapshot = 'manual_contact'
+           AND (status = 'paid' OR (service_type_snapshot='spotify' AND status='processing'))"""
     ).fetchone()
     return int(row["cnt"]) if row else 0
 
@@ -4166,7 +4256,8 @@ def list_admin_audit_logs(admin_user_id=None, action=None, entity_type=None, lim
 # ---- Admin Activation Orders Management ----
 
 def list_activation_orders_admin(status=None, platform=None, fulfillment_mode=None,
-                                 query=None, limit: int = 50, offset: int = 0):
+                                 query=None, limit: int = 50, offset: int = 0, service_type=None,
+                                 activation_provider=None):
     """List activation orders with filtering, user information, and pagination."""
     conn = get_conn()
     limit = max(1, min(int(limit), 100))
@@ -4174,7 +4265,15 @@ def list_activation_orders_admin(status=None, platform=None, fulfillment_mode=No
     where = []
     params = []
 
-    if status and status != "all":
+    if service_type in ('locket', 'spotify'):
+        where.append('o.service_type_snapshot = ?')
+        params.append(service_type)
+    if activation_provider in VALID_ACTIVATION_PROVIDERS:
+        where.append('o.activation_provider_snapshot = ?')
+        params.append(activation_provider)
+    if status == 'manual_pending':
+        where.append("o.fulfillment_mode_snapshot='manual_contact' AND (o.status='paid' OR (o.service_type_snapshot='spotify' AND o.status='processing'))")
+    elif status and status != "all":
         where.append("o.status = ?")
         params.append(status)
     if platform and platform != "all":

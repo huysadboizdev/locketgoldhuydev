@@ -62,6 +62,18 @@ class TelegramNotificationTestCase(unittest.TestCase):
         self.assertNotIn("VPN <Pro>", message)
         self.assertLessEqual(len(message), 4096)
 
+    def test_spotify_message_uses_its_identity_and_never_locket_label(self):
+        message = notifications._order_message({
+            'id': 99, 'service_type_snapshot': 'spotify', 'spotify_uid': 'listener',
+            'plan_name_snapshot': 'Spotify Premium', 'fulfillment_mode_snapshot': 'manual_contact',
+            'payment_method': 'coin', 'price_coin_snapshot': 20, 'contact_zalo': '0912345678',
+        }, {})
+        self.assertIn('Spotify', message)
+        self.assertIn('https://open.spotify.com/user/listener', message)
+        self.assertIn('0912345678', message)
+        self.assertNotIn('<b>Locket:</b>', message)
+        self.assertNotIn('<b>Nền tảng:</b>', message)
+
     @patch("locket.notifications.requests.post")
     def test_send_message_uses_safe_telegram_payload(self, post):
         response = Mock()

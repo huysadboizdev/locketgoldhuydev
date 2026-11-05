@@ -426,6 +426,8 @@ def orders_list():
     limit, offset = _parse_pagination(20)
 
     res = db.list_activation_orders_admin(
+        activation_provider=request.args.get('activation_provider'),
+        service_type=request.args.get('service_type'),
         status=status,
         platform=platform,
         fulfillment_mode=fulfillment_mode,
@@ -662,6 +664,9 @@ def plans_create():
     try:
         plan_id = db.create_plan(
             name=name,
+            service_type=data.get("service_type", "locket"),
+            duration_value=data.get('duration_value'),
+            duration_unit=data.get('duration_unit'),
             slug=slug,
             short_description=short_desc,
             duration_days=duration_days,
