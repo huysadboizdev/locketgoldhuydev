@@ -1,3 +1,5 @@
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   DollarSign,
@@ -27,24 +29,34 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
+  const requests = useLatestAdminRequest(JSON.stringify([range]));
+
   const loadOverview = useCallback(async (selectedRange: AdminTimeRange, silent = false) => {
+    if (selectedRange !== range) return;
+    const ticket = requests.begin({ silent });
+    if (!ticket) return;
     try {
       if (!silent) {
         setIsLoading(true);
         setError(null);
       }
       const res = await fetchAdminOverview(selectedRange);
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setData(res);
       } else {
         setError('Không thể tải số liệu tổng quan.');
       }
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       if (!silent) setError(err.message || 'Lỗi kết nối máy chủ');
     } finally {
-      if (!silent) setIsLoading(false);
+      if (ticket.isCurrent() && !silent) setIsLoading(false);
+      ticket.finish();
     }
-  }, []);
+  }, [range, requests]);
+
+  useAdminRefresh(() => loadOverview(range));
 
   useEffect(() => {
     loadOverview(range);
@@ -64,9 +76,9 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
   const recentPayments = data?.recent_payments ?? data?.recent?.payments ?? [];
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Top Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 backdrop-blur-md">
+      <div className="admin-page-toolbar flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-zinc-400">Khoảng thời gian:</span>
           <div className="flex rounded-xl bg-zinc-950 p-1 border border-zinc-800">
@@ -98,7 +110,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
             <span>Tự động làm mới (8s)</span>
           </label>
 
-          <button
+          <button aria-label="Làm mới"
             type="button"
             onClick={() => loadOverview(range)}
             disabled={isLoading}
@@ -191,8 +203,8 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
 
             {/* SVG Trend Chart */}
             <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 shadow-lg backdrop-blur-md">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex min-w-0 items-center gap-2">
                   <TrendingUp className="h-4 w-4 text-amber-500" />
                   <h3 className="text-sm font-bold text-white">Biểu Đồ Doanh Thu & Đơn Hàng ({range})</h3>
                 </div>
@@ -210,7 +222,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                         return (
                           <div
                             key={idx}
-                            className="flex-1 min-w-[20px] max-w-[40px] flex flex-col items-center gap-1 group relative"
+                            className="flex-1 min-w-[20px] max-w-[40px] flex h-full flex-col items-center gap-1 group relative"
                           >
                             {/* Tooltip */}
                             <div className="pointer-events-none absolute -top-12 z-20 hidden group-hover:flex flex-col items-center rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[10px] text-white shadow-xl whitespace-nowrap">
@@ -219,10 +231,14 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                               <span className="text-zinc-400">{'orders' in item ? item.orders : item.order_count} giao dịch</span>
                             </div>
 
-                            <div
-                              style={{ height: `${heightPercent}%` }}
-                              className="w-full rounded-t-md bg-gradient-to-t from-amber-600/80 to-amber-400 group-hover:from-amber-500 group-hover:to-amber-300 transition-all cursor-pointer"
-                            />
+                            <div className="flex min-h-0 w-full flex-1 items-end">
+                              <div
+                                style={{ height: `${heightPercent}%` }}
+                                role="img"
+                                aria-label={`${item.date}: ${formatVnd(item.revenue_vnd || 0)}`}
+                                className="w-full rounded-t-md bg-gradient-to-t from-amber-600/80 to-amber-400 group-hover:from-amber-500 group-hover:to-amber-300 transition-all"
+                              />
+                            </div>
                             <span className="text-[9px] text-zinc-400 truncate w-full text-center">
                               {String(item.date).slice(5)}
                             </span>
@@ -263,7 +279,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
 
           <div className="flex-1 overflow-x-auto">
             {recentOrders.length > 0 ? (
-              <table className="w-full text-left text-xs">
+              <table role="table" className="admin-table w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-zinc-800 text-zinc-400">
                     <th className="pb-2 font-semibold">User</th>
@@ -275,16 +291,16 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                 <tbody className="divide-y divide-zinc-800/60">
                   {recentOrders.slice(0, 5).map((ord) => (
                     <tr key={ord.id} className="hover:bg-zinc-800/40">
-                      <td className="py-2.5 font-medium text-zinc-200">
+                      <td data-label="User" className="py-2.5 font-medium text-zinc-200">
                         {ord.locket_username || ord.username || `User #${ord.user_id}`}
                       </td>
-                      <td className="py-2.5 text-zinc-400">{ord.plan_name_snapshot || 'Gói VIP'}</td>
-                      <td className="py-2.5">
+                      <td data-label="Gói" className="py-2.5 text-zinc-400">{ord.plan_name_snapshot || 'Gói VIP'}</td>
+                      <td data-label="Platform" className="py-2.5">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${ord.platform === 'ios' ? 'bg-zinc-800 text-zinc-300' : 'bg-emerald-950 text-emerald-300'}`}>
                           {ord.platform ? ord.platform.toUpperCase() : 'ALL'}
                         </span>
                       </td>
-                      <td className="py-2.5">
+                      <td data-label="Trạng thái" className="py-2.5">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                             ord.status === 'completed'
@@ -328,7 +344,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
 
           <div className="flex-1 overflow-x-auto">
             {recentPayments.length > 0 ? (
-              <table className="w-full text-left text-xs">
+              <table role="table" className="admin-table w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-zinc-800 text-zinc-400">
                     <th className="pb-2 font-semibold">Mã GD</th>
@@ -340,12 +356,12 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                 <tbody className="divide-y divide-zinc-800/60">
                   {recentPayments.slice(0, 5).map((pm) => (
                     <tr key={pm.id} className="hover:bg-zinc-800/40">
-                      <td className="py-2.5 font-mono text-zinc-300">{pm.transfer_code || pm.payment_code}</td>
-                      <td className="py-2.5 font-bold text-amber-400">{formatVnd(pm.amount_vnd)}</td>
-                      <td className="py-2.5 text-zinc-400">
+                      <td data-label="Mã GD" className="py-2.5 font-mono text-zinc-300">{pm.transfer_code || pm.payment_code}</td>
+                      <td data-label="Số tiền" className="py-2.5 font-bold text-amber-400">{formatVnd(pm.amount_vnd)}</td>
+                      <td data-label="Mục đích" className="py-2.5 text-zinc-400">
                         {pm.purpose === 'wallet_topup' ? 'Nạp Coin' : 'Mua gói trực tiếp'}
                       </td>
-                      <td className="py-2.5">
+                      <td data-label="Trạng thái" className="py-2.5">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                             pm.status === 'paid'

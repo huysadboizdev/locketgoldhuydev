@@ -1,3 +1,5 @@
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Star,
@@ -36,7 +38,11 @@ export const AdminReviews: React.FC = () => {
   const [deletingReview, setDeletingReview] = useState<AdminReviewItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const requests = useLatestAdminRequest(JSON.stringify([page, limit]));
+
   const loadReviews = useCallback(async (silent = false) => {
+    const ticket = requests.begin({ silent: silent });
+    if (!ticket) return;
     try {
       if (!silent) {
         setIsLoading(true);
@@ -47,6 +53,7 @@ export const AdminReviews: React.FC = () => {
         page,
         limit,
       });
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setReviews(res.items);
         setTotal(res.pagination.total);
@@ -55,11 +62,15 @@ export const AdminReviews: React.FC = () => {
         if (page > nextPages) setPage(nextPages);
       }
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       if (!silent) setError(err.message || 'Không thể tải danh sách đánh giá.');
     } finally {
-      if (!silent) setIsLoading(false);
+      if (ticket.isCurrent() && !silent) setIsLoading(false);
+      ticket.finish();
     }
-  }, [page, limit]);
+  }, [page, limit, requests]);
+
+  useAdminRefresh(loadReviews);
 
   useEffect(() => {
     loadReviews();
@@ -87,15 +98,15 @@ export const AdminReviews: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Filters Header */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+      <div className="admin-page-toolbar flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
         <div>
           <p className="text-sm font-bold text-zinc-100">Feedback tự động công khai</p>
           <p className="mt-0.5 text-xs text-zinc-400">Admin xem danh sách và xóa feedback không phù hợp.</p>
         </div>
 
-        <button
+        <button aria-label="Làm mới"
           type="button"
           onClick={() => void loadReviews()}
           disabled={isLoading}
@@ -114,7 +125,7 @@ export const AdminReviews: React.FC = () => {
       )}
 
       {/* Reviews Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="admin-card-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {isLoading ? (
           <div className="col-span-full py-12 text-center text-zinc-500">
             <Loader2 className="h-6 w-6 animate-spin text-amber-500 mx-auto mb-2" />
@@ -132,18 +143,18 @@ export const AdminReviews: React.FC = () => {
             >
               <div>
                 {/* Header */}
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div>
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div className="min-w-0 flex-1">
                     <div className="font-bold text-sm text-white flex items-center gap-1.5">
                       <span>{rev.display_name || rev.username}</span>
                       {rev.is_pinned ? (
                         <Pin className="h-3.5 w-3.5 text-amber-400 fill-current" />
                       ) : null}
                     </div>
-                    <div className="text-[11px] text-zinc-400">@{rev.username} • {rev.email}</div>
+                    <div className="break-all text-[11px] text-zinc-400">@{rev.username} • {rev.email}</div>
                   </div>
 
-                  <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                  <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
                     rev.status === 'approved'
                       ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
                       : 'border-zinc-700 bg-zinc-800 text-zinc-400'
@@ -212,7 +223,7 @@ export const AdminReviews: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setDeletingReview(rev)}
+                    onClick={() => { setError(null); setDeletingReview(rev); }}
                     className="flex min-h-11 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20"
                     title="Xóa đánh giá"
                   >
@@ -227,13 +238,13 @@ export const AdminReviews: React.FC = () => {
       </div>
 
       {/* Pagination Footer */}
-      <div className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-xs text-zinc-400">
+      <div className="admin-pagination admin-page-toolbar flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-xs text-zinc-400">
         <div>
           Tổng cộng: <span className="font-bold text-zinc-200">{total}</span> đánh giá (Trang {page}/{pages || 1})
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
+          <button aria-label="Trang trước"
             type="button"
             disabled={page <= 1 || isLoading}
             onClick={() => setPage((p) => Math.max(p - 1, 1))}
@@ -242,7 +253,7 @@ export const AdminReviews: React.FC = () => {
             <ChevronLeft className="h-4 w-4" />
           </button>
           <span className="px-2 font-bold text-zinc-200">{page}</span>
-          <button
+          <button aria-label="Trang sau"
             type="button"
             disabled={page >= pages || isLoading}
             onClick={() => setPage((p) => Math.min(p + 1, pages))}
@@ -273,7 +284,7 @@ export const AdminReviews: React.FC = () => {
 
       {/* Delete Confirmation */}
       {deletingReview && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(deletingReview)}
           onClose={() => setDeletingReview(null)}
           onConfirm={handleDeleteConfirm}

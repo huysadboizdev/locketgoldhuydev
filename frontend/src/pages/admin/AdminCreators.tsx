@@ -1,3 +1,4 @@
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -23,6 +24,7 @@ import {
   updateAdminCreator,
 } from '../../api/adminEndpoints';
 import type { AdminCreator } from '../../types/admin';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 
 const formatFollowers = (value?: number | null) => {
   if (value == null) return 'Chưa nhập';
@@ -64,29 +66,32 @@ export const AdminCreators: React.FC = () => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const requests = useLatestAdminRequest(JSON.stringify([appliedQuery, page]));
+
   const load = useCallback(async () => {
+    const ticket = requests.begin({ silent: false });
+    if (!ticket) return;
     setLoading(true);
     setError(null);
     try {
       const response = await fetchAdminCreators({ q: appliedQuery || undefined, page, limit: 10 });
+      if (!ticket.isCurrent()) return;
       setItems(response.items || response.creators || []);
       const nextPages = Math.max(1, response.pagination?.pages || response.pages || 1);
       setPages(nextPages);
       if (page > nextPages) setPage(nextPages);
       setTotal(response.pagination?.total ?? response.total ?? 0);
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       setError(err.message || 'Không thể tải danh sách TikTok KOL.');
     } finally {
-      setLoading(false);
+      if (ticket.isCurrent()) setLoading(false);
+      ticket.finish();
     }
-  }, [appliedQuery, page]);
+  }, [appliedQuery, page, requests]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    const refresh = () => load();
-    window.addEventListener('admin-refresh', refresh);
-    return () => window.removeEventListener('admin-refresh', refresh);
-  }, [load]);
+  useAdminRefresh(load);
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
   const resetForm = (creator?: AdminCreator) => {
@@ -197,7 +202,7 @@ export const AdminCreators: React.FC = () => {
       : 'md:grid-cols-2 2xl:grid-cols-3';
 
   return (
-    <div className="space-y-5">
+    <div className="admin-page space-y-5">
       <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/80">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -208,7 +213,7 @@ export const AdminCreators: React.FC = () => {
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <form className="flex min-w-0" onSubmit={(e) => { e.preventDefault(); setPage(1); setAppliedQuery(query.trim()); }}>
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Email, tên hoặc @TikTok..." className="min-h-11 min-w-0 flex-1 rounded-l-xl border border-zinc-300 bg-zinc-50 px-3 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white sm:w-64" />
+              <input aria-label="Email, tên hoặc @TikTok..." value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Email, tên hoặc @TikTok..." className="min-h-11 min-w-0 flex-1 rounded-l-xl border border-zinc-300 bg-zinc-50 px-3 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-amber-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white sm:w-64" />
               <button className="min-h-11 rounded-r-xl border border-l-0 border-zinc-300 bg-zinc-100 px-3 text-zinc-600 transition hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700" aria-label="Tìm kiếm"><Search className="h-4 w-4" /></button>
             </form>
             <button onClick={load} disabled={loading} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Làm mới</button>
@@ -246,7 +251,7 @@ export const AdminCreators: React.FC = () => {
                 <div className="flex items-center gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                   <a href={creator.tiktok_url} target="_blank" rel="noopener noreferrer" className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-zinc-950 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"><ExternalLink className="h-3.5 w-3.5" /> TikTok</a>
                   <button onClick={() => resetForm(creator)} className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700 transition hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300" aria-label="Sửa"><Edit3 className="h-4 w-4" /></button>
-                  <button onClick={() => setDeleteTarget(creator)} className="flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400" aria-label="Xóa"><Trash2 className="h-4 w-4" /></button>
+                  <button onClick={() => { setError(null); setDeleteTarget(creator); }} className="flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400" aria-label="Xóa"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
             </article>
@@ -254,17 +259,17 @@ export const AdminCreators: React.FC = () => {
         </div>
       )}
 
-      <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400"><span>{total} KOL · Trang {page}/{pages}</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="min-h-11 rounded-lg border border-zinc-300 bg-white px-3 font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">Trước</button><button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="min-h-11 rounded-lg border border-zinc-300 bg-white px-3 font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">Sau</button></div></div>
+      <div className="admin-page-toolbar flex items-center justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400"><span>{total} KOL · Trang {page}/{pages}</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="min-h-11 rounded-lg border border-zinc-300 bg-white px-3 font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">Trước</button><button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="min-h-11 rounded-lg border border-zinc-300 bg-white px-3 font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">Sau</button></div></div>
 
-      <Modal isOpen={modalOpen} onClose={() => !saving && setModalOpen(false)} title={editing ? 'Cập nhật TikTok KOL' : 'Nâng tài khoản thành TikTok KOL'} maxWidth="2xl">
+      <Modal isOpen={modalOpen} onClose={() => !saving && setModalOpen(false)} title={editing ? 'Cập nhật TikTok KOL' : 'Nâng tài khoản thành TikTok KOL'} maxWidth="2xl" dismissible={!saving}>
         <form onSubmit={save} className="space-y-4">
           {formError && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">{formError}</div>}
-          <div><label className={labelClass}>Email tài khoản *</label><input type="email" value={email} disabled={Boolean(editing)} onChange={(e) => setEmail(e.target.value)} className={fieldClass} placeholder="kol@example.com" /><p className="mt-1 text-[11px] text-zinc-500">Email chỉ cần là tài khoản đã đăng ký. Sau khi nâng KOL, tài khoản được mở quyền feedback ngay.</p></div>
-          <div className="grid gap-4 sm:grid-cols-2"><div><label className={labelClass}>Tên hiển thị KOL *</label><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={fieldClass} placeholder="Bé Dứa" maxLength={50} /></div><div><label className={labelClass}>Follower</label><input type="number" min="0" step="1" value={followers} onChange={(e) => setFollowers(e.target.value)} className={fieldClass} placeholder="65700" /></div></div>
-          <div><label className={labelClass}>TikTok handle *</label><input value={handle} onChange={(e) => onHandleChange(e.target.value)} className={fieldClass} placeholder="username" /></div>
-          <div><label className={labelClass}>URL TikTok chính thức *</label><input type="url" value={tiktokUrl} onChange={(e) => setTiktokUrl(e.target.value)} className={fieldClass} placeholder="https://www.tiktok.com/@username" /></div>
-          <div className="grid gap-4 sm:grid-cols-2"><div><label className={labelClass}>Thứ tự hiển thị</label><input type="number" step="1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className={fieldClass} /></div><div><label className={labelClass}>Giữ phần trên ảnh: {cropPercent}%</label><input type="range" min="12" max="45" value={cropPercent} onChange={(e) => setCropPercent(Number(e.target.value))} className="mt-3 w-full accent-amber-500" /><p className="mt-1 text-[11px] leading-4 text-amber-700 dark:text-amber-300/80">Chỉ giữ tên, @TikTok, avatar và follower; loại bỏ bio có số điện thoại/liên hệ.</p></div></div>
-          <div><label className={labelClass}>Screenshot trang TikTok {editing ? '(để trống nếu giữ ảnh cũ)' : '*'}</label><input type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={(e) => onFileChange(e.target.files?.[0] || null)} className="block w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-500 file:px-3 file:py-2 file:font-bold file:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300" /><p className="mt-1.5 text-[11px] text-zinc-500">Hỗ trợ JPG, PNG, WebP, HEIC · tối đa 5 MB. Ảnh gốc không được lưu; hệ thống chỉ giữ phần đã cắt an toàn.</p>
+          <div><label htmlFor="admin-admincreators-1" className={labelClass}>Email tài khoản *</label><input id="admin-admincreators-1" type="email" value={email} disabled={Boolean(editing)} onChange={(e) => setEmail(e.target.value)} className={fieldClass} placeholder="kol@example.com" /><p className="mt-1 text-[11px] text-zinc-500">Email chỉ cần là tài khoản đã đăng ký. Sau khi nâng KOL, tài khoản được mở quyền feedback ngay.</p></div>
+          <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="admin-admincreators-2" className={labelClass}>Tên hiển thị KOL *</label><input id="admin-admincreators-2" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={fieldClass} placeholder="Bé Dứa" maxLength={50} /></div><div><label htmlFor="admin-admincreators-3" className={labelClass}>Follower</label><input id="admin-admincreators-3" type="number" min="0" step="1" value={followers} onChange={(e) => setFollowers(e.target.value)} className={fieldClass} placeholder="65700" /></div></div>
+          <div><label htmlFor="admin-admincreators-4" className={labelClass}>TikTok handle *</label><input id="admin-admincreators-4" value={handle} onChange={(e) => onHandleChange(e.target.value)} className={fieldClass} placeholder="username" /></div>
+          <div><label htmlFor="admin-admincreators-5" className={labelClass}>URL TikTok chính thức *</label><input id="admin-admincreators-5" type="url" value={tiktokUrl} onChange={(e) => setTiktokUrl(e.target.value)} className={fieldClass} placeholder="https://www.tiktok.com/@username" /></div>
+          <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="admin-admincreators-6" className={labelClass}>Thứ tự hiển thị</label><input id="admin-admincreators-6" type="number" step="1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className={fieldClass} /></div><div><label htmlFor="admin-admincreators-7" className={labelClass}>Giữ phần trên ảnh: {cropPercent}%</label><input id="admin-admincreators-7" type="range" min="12" max="45" value={cropPercent} onChange={(e) => setCropPercent(Number(e.target.value))} className="mt-3 w-full accent-amber-500" /><p className="mt-1 text-[11px] leading-4 text-amber-700 dark:text-amber-300/80">Chỉ giữ tên, @TikTok, avatar và follower; loại bỏ bio có số điện thoại/liên hệ.</p></div></div>
+          <div><label htmlFor="admin-admincreators-8" className={labelClass}>Screenshot trang TikTok {editing ? '(để trống nếu giữ ảnh cũ)' : '*'}</label><input id="admin-admincreators-8" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={(e) => onFileChange(e.target.files?.[0] || null)} className="block w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-500 file:px-3 file:py-2 file:font-bold file:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300" /><p className="mt-1.5 text-[11px] text-zinc-500">Hỗ trợ JPG, PNG, WebP, HEIC · tối đa 5 MB. Ảnh gốc không được lưu; hệ thống chỉ giữ phần đã cắt an toàn.</p>
             {(previewUrl || editing) && <div className="mt-3 flex justify-center overflow-hidden rounded-2xl border border-zinc-700 bg-black p-2"><div className="relative inline-block overflow-hidden"><AuthenticatedReviewImage src={previewUrl || editing!.screenshot_url} alt="Xem trước screenshot" className="block max-h-80 max-w-full object-contain object-top" />{previewUrl && <><div className="pointer-events-none absolute inset-x-0 top-0 border-b-2 border-emerald-400" style={{ height: `${cropPercent}%` }}><span className="absolute left-2 top-2 rounded-full bg-emerald-500 px-2 py-1 text-[10px] font-bold text-white">Phần công khai</span></div><div className="pointer-events-none absolute left-0 bg-zinc-950/85" style={{ top: `${cropPercent * 0.74}%`, width: '72%', height: `${cropPercent * 0.26}%` }}><span className="absolute bottom-1 left-2 rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] font-bold text-zinc-200">Bio/liên hệ tự che</span></div><div className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/80" style={{ height: `${100 - cropPercent}%` }}><span className="absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-rose-500 px-2 py-1 text-[10px] font-bold text-white">Phần bị xóa vĩnh viễn</span></div></>}</div></div>}
           </div>
           <div className="grid gap-3 sm:grid-cols-3">{[
@@ -276,7 +281,7 @@ export const AdminCreators: React.FC = () => {
         </form>
       </Modal>
 
-      {deleteTarget && <ConfirmDialog isOpen={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} title="Xóa hồ sơ TikTok KOL" message={`Xóa @${deleteTarget.tiktok_handle} khỏi khu vực KOL? Tài khoản và feedback vẫn được giữ nguyên.`} confirmText="Xóa hồ sơ KOL" isLoading={deleting} />}
+      {deleteTarget && <ConfirmDialog error={error} isOpen={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} title="Xóa hồ sơ TikTok KOL" message={`Xóa @${deleteTarget.tiktok_handle} khỏi khu vực KOL? Tài khoản và feedback vẫn được giữ nguyên.`} confirmText="Xóa hồ sơ KOL" isLoading={deleting} />}
     </div>
   );
 };

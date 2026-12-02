@@ -26,12 +26,12 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
   const to = Math.min(total, safePage * pageSize);
 
   return (
-    <div className="flex flex-col gap-3 border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/30 dark:text-zinc-400 sm:flex-row sm:items-center sm:justify-between">
+    <div className="admin-pagination flex flex-col gap-3 border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/30 dark:text-zinc-400 sm:flex-row sm:items-center sm:justify-between">
       <span>
         Hiển thị <strong className="text-zinc-800 dark:text-zinc-200">{from}–{to}</strong> / {total} {itemLabel}
         <span className="ml-1">(Trang {safePage}/{safePages})</span>
       </span>
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex shrink-0 items-center justify-end gap-2">
         <button
           type="button"
           aria-label="Trang trước"
@@ -41,7 +41,7 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
-        <span className="flex h-9 min-w-9 items-center justify-center rounded-xl bg-amber-500 px-2 font-bold text-zinc-950">{safePage}</span>
+        <span className="flex h-11 min-w-11 items-center justify-center rounded-xl bg-amber-500 px-2 font-bold text-zinc-950" aria-current="page">{safePage}</span>
         <button
           type="button"
           aria-label="Trang sau"

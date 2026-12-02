@@ -1,0 +1,53 @@
+export type NetflixStatus =
+  | 'awaiting_payment'
+  | 'queued'
+  | 'processing'
+  | 'completed'
+  | 'failed'
+  | 'awaiting_reconciliation'
+  | 'refund_pending'
+  | 'refunded'
+  | 'cancelled';
+
+export interface NetflixProduct {
+  plan: string;
+  product: 'netflix';
+  name: string;
+  months: number;
+  price: number;
+  stock: number;
+  available: boolean;
+}
+
+export interface NetflixOrder {
+  id: number;
+  order_code: string;
+  plan_code: string;
+  plan_name_snapshot: string;
+  months_snapshot: number;
+  unit_price_vnd: number;
+  amount_vnd: number;
+  coin_amount: number;
+  payment_method: 'coin' | 'qr';
+  payment_order_id: number | null;
+  status: NetflixStatus;
+  provider_trans_id?: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  created_at: number;
+  updated_at: number;
+  completed_at?: number | null;
+  activation_url: string;
+  payment?: NetflixPayment;
+  key?: string;
+}
+
+export interface NetflixPayment {
+  payment_id: number;
+  payment_code: string;
+  transfer_code: string;
+  amount_vnd: number;
+  qr_url: string;
+  status: string;
+  expires_at: number;
+}

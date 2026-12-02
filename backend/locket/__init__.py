@@ -87,6 +87,8 @@ def create_app():
     app.register_blueprint(sepay_webhook_bp)
     from .spotify import bp as spotify_bp
     app.register_blueprint(spotify_bp)
+    from .netflix import bp as netflix_bp
+    app.register_blueprint(netflix_bp)
 
     from .spotify_service import SpotifyCompletionWorker, complete_due_orders
     import os
@@ -98,6 +100,14 @@ def create_app():
     app.spotify_completion_worker = SpotifyCompletionWorker(app)
     if os.getenv("SPOTIFY_COMPLETION_WORKER_ENABLED", "1") == "1":
         app.spotify_completion_worker.start()
+
+    from .netflix.worker import NetflixWorker
+    app.netflix_worker = NetflixWorker(app=app)
+    app.netflix_worker.start()
+
+    from .netflix.notification_worker import NetflixNotificationWorker
+    app.netflix_notification_worker = NetflixNotificationWorker(app=app)
+    app.netflix_notification_worker.start()
 
     return app
 

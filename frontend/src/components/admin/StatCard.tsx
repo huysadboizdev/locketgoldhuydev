@@ -56,17 +56,17 @@ export const StatCard: React.FC<StatCardProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border ${variantStyles.border} bg-zinc-900/80 p-5 shadow-lg backdrop-blur-md transition-all`}
+      className={`admin-stat-card relative min-w-0 overflow-hidden rounded-2xl border ${variantStyles.border} bg-zinc-900/80 p-5 shadow-lg backdrop-blur-md transition-all`}
     >
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between gap-3 mb-3">
         <span className="text-xs font-semibold text-zinc-400">{title}</span>
-        <div className={`flex h-10 w-10 items-center justify-center rounded-xl border ${variantStyles.iconBg}`}>
+        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${variantStyles.iconBg}`}>
           <Icon className="h-5 w-5" />
         </div>
       </div>
 
-      <div className="flex items-baseline gap-2">
-        <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+        <span className="admin-stat-value font-extrabold tracking-tight text-white">
           {value}
         </span>
         {trend && (

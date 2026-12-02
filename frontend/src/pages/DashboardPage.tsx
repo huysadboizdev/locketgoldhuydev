@@ -24,6 +24,7 @@ import { useToast } from '../hooks/useToast';
 import { useOverlay } from '../context/OverlayContext';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { DnsInstructionsCard } from '../components/dns/DnsInstructionsCard';
+import { NetflixStore } from './dashboard/NetflixStore';
 import {
   LayoutDashboard,
   Zap,
@@ -34,11 +35,12 @@ import {
   Plus,
   MessageSquareHeart,
   Apple,
+  Tv,
 } from 'lucide-react';
 
-export type DashboardTab = 'overview' | 'wizard' | 'wallet' | 'orders' | 'dns' | 'feedback' | 'account';
+export type DashboardTab = 'overview' | 'wizard' | 'netflix' | 'wallet' | 'orders' | 'dns' | 'feedback' | 'account';
 
-const DASHBOARD_TABS: DashboardTab[] = ['overview', 'wizard', 'wallet', 'orders', 'dns', 'feedback', 'account'];
+const DASHBOARD_TABS: DashboardTab[] = ['overview', 'wizard', 'netflix', 'wallet', 'orders', 'dns', 'feedback', 'account'];
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -342,6 +344,15 @@ export const DashboardPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => handleTabChange('netflix')}
+            className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition-all ${activeTab === 'netflix' ? 'bg-red-500/10 text-red-700 dark:text-red-400 border border-red-500/30' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-white'}`}
+          >
+            <Tv className="h-4 w-4" />
+            <span>Netflix</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => handleTabChange('wallet')}
             className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition-all ${
               activeTab === 'wallet'
@@ -456,6 +467,8 @@ export const DashboardPage: React.FC = () => {
             />
           )}
 
+          {activeTab === 'netflix' && <NetflixStore onBalanceChanged={() => loadBalance(true)} />}
+
           {activeTab === 'wallet' && (
             <WalletView
               balance={coinBalance}
@@ -532,7 +545,7 @@ export const DashboardPage: React.FC = () => {
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
         aria-label="Thanh điều hướng di động"
       >
-        <div className="grid grid-cols-5 h-14 px-1">
+        <div className="grid grid-cols-6 h-14 px-1">
           <button
             type="button"
             onClick={() => handleTabChange('overview')}
@@ -557,6 +570,15 @@ export const DashboardPage: React.FC = () => {
           >
             <Zap className="h-4 w-4" />
             <span>Gói Gold</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTabChange('netflix')}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${activeTab === 'netflix' ? 'text-red-600 dark:text-red-400 font-bold' : 'text-zinc-500'}`}
+          >
+            <Tv className="h-4 w-4" />
+            <span>Netflix</span>
           </button>
 
           <button

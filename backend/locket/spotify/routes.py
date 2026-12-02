@@ -154,11 +154,11 @@ def renew(ref):
         payment, order = owned_payment(ref)
     except ValueError:
         return error('not_found', 404)
-    transfer = payment_service.allocate_transfer_code()
-    status, result = db.renew_payment_order_tx(payment['id'], g.current_user['id'],
-        payment_service.generate_internal_payment_code('SPOTIFY'), transfer,
-        payment_service.build_vietqr_url(payment['amount_vnd'], transfer),
-        expires_in=payment_service.get_payment_ttl_seconds())
+    try:
+        status, result = db.renew_payment_order_tx(payment['id'], g.current_user['id'],
+            expires_in=payment_service.get_payment_ttl_seconds())
+    except payment_service.PaymentCodePoolExhaustedError:
+        return error('payment_code_pool_exhausted', 503)
     if status != 'ok':
         return error(str(result), 409)
     return jsonify(service.qr_view(result, order))

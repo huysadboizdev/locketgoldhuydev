@@ -65,11 +65,15 @@
 .light .admin-shell .text-zinc-400 { color: #52525b !important; }
 .light .admin-shell .text-zinc-500 { color: #71717a !important; }
 .light .admin-shell .text-amber-300,
-.light .admin-shell .text-amber-400 { color: #a16207 !important; }
+.light .admin-shell .text-amber-200,
+.light .admin-shell .text-amber-400,
+.light .admin-shell .text-amber-400\/80,
+.light .admin-shell .text-amber-500 { color: #92400e !important; }
 .light .admin-shell .text-emerald-300,
 .light .admin-shell .text-emerald-400 { color: #047857 !important; }
 .light .admin-shell .text-sky-300,
-.light .admin-shell .text-sky-400 { color: #0369a1 !important; }
+.light .admin-shell .text-sky-400,
+.light .admin-shell .text-blue-400 { color: #0369a1 !important; }
 .light .admin-shell .text-purple-300,
 .light .admin-shell .text-purple-400 { color: #7e22ce !important; }
 .light .admin-shell .text-rose-300,
@@ -77,7 +81,9 @@
 
 /* Preserve white copy on solid action buttons. */
 .light .admin-shell .bg-rose-600.text-white,
-.light .admin-shell .bg-emerald-600.text-white { color: #ffffff !important; }
+.light .admin-shell .bg-emerald-600.text-white,
+.light .admin-shell .bg-purple-600.text-white,
+.light .admin-shell .bg-rose-500.text-white { color: #ffffff !important; }
 
 .light .admin-shell .placeholder-zinc-500::placeholder { color: #a1a1aa !important; }
 .light .admin-shell input,

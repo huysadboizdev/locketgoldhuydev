@@ -870,6 +870,8 @@ def init(force=False):
         _migrate_provider_columns(conn)
         from .spotify.service import migrate as migrate_spotify
         migrate_spotify(conn)
+        from .netflix.storage import migrate as migrate_netflix
+        migrate_netflix(conn)
 
         _migrate_legacy_files(conn)
         _initialized = True
@@ -2835,6 +2837,14 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
                 from .spotify_service import start_paid_order
                 start_paid_order(conn, act_row["id"], now)
 
+        if purpose == "plan_purchase" and row["service_type"] == "netflix":
+            # Snapshot the receipt and notification switches before this bank
+            # payment commits. Fulfillment recovery must not recreate old notices.
+            from .netflix import notification_outbox, storage as netflix_storage
+            netflix_order = netflix_storage._order_for_payment_tx(conn, payment_id, user_id)
+            if netflix_order and netflix_order["amount_vnd"] == row["amount_vnd"]:
+                notification_outbox.enqueue(conn, netflix_order["id"], "paid", now, payment_id=payment_id)
+
         # Confirm any reserved coupon redemption for this payment order
         from . import coupon_service
         act_id_for_coupon = act_row["id"] if act_row else None
@@ -2876,12 +2886,15 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
         return ("error", str(e))
 
 
-def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transfer_code, qr_payload, expires_in=600):
+def renew_payment_order_tx(old_payment_id, user_id, new_payment_code=None, new_transfer_code=None, qr_payload=None, expires_in=600, *, before_create=None):
     """Atomically renew an expired/cancelled payment order.
     Creates a brand-new payment order record with 10-min TTL and new codes.
     For plan purchases, re-links the existing awaiting_payment activation order without duplicating it.
+    Optional before_create reads local policy under the write lock after replay.
     Returns ('ok', new_payment_dict) or ('error_code', msg).
     """
+    from . import payment_service
+
     conn = get_conn()
     now = time.time()
     expires_at = now + expires_in
@@ -2896,13 +2909,27 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transf
             return ("forbidden", "Bạn không có quyền thao tác trên đơn này.")
         row = dict(row)
 
+        netflix_order = None
+        if row["purpose"] == "plan_purchase" and row.get("service_type") == "netflix":
+            from .netflix import storage as netflix_storage
+            netflix_order = netflix_storage._order_for_payment_tx(conn, old_payment_id, user_id)
+            if not netflix_order:
+                conn.execute("ROLLBACK")
+                return ("netflix_order_missing", "Netflix order was not found.")
+            if netflix_order["settled_payment_order_id"] or netflix_storage._paid_payments_for_order_tx(conn, netflix_order):
+                conn.execute("ROLLBACK")
+                return ("order_already_paid", "Netflix order has already received payment.")
+            if netflix_order["status"] not in ("awaiting_payment", "cancelled"):
+                conn.execute("ROLLBACK")
+                return ("netflix_order_missing", "Netflix order is no longer awaiting payment.")
+
         prior_renewal = conn.execute(
             "SELECT id FROM payment_orders WHERE renewed_from_payment_id = ?",
             (old_payment_id,),
         ).fetchone()
         if prior_renewal:
             conn.execute("COMMIT")
-            return ("ok", get_payment_order_by_id(prior_renewal["id"]))
+            return ("ok", get_payment_order_by_id(netflix_order["payment_order_id"] if netflix_order else prior_renewal["id"]))
 
         st = row["status"]
         if st == "paid":
@@ -2911,6 +2938,11 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transf
         if st in ("underpaid", "review_needed"):
             conn.execute("ROLLBACK")
             return ("invalid_status", f"Đơn ở trạng thái '{st}' không thể tự động tạo lại mã.")
+        if before_create is not None:
+            block = before_create()
+            if block is not None:
+                conn.execute("ROLLBACK")
+                return block
         if st == "pending":
             if row["expires_at"] >= now:
                 conn.execute("ROLLBACK")
@@ -2920,6 +2952,14 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transf
                 "UPDATE payment_orders SET status = 'expired', updated_at = ? WHERE id = ?",
                 (now, old_payment_id),
             )
+
+        if new_transfer_code is None:
+            new_transfer_code = payment_service.allocate_transfer_code(
+                conn, now, exclude_code=row["transfer_code"] or row["payment_code"])
+            qr_payload = payment_service.build_vietqr_url(row["amount_vnd"], new_transfer_code)
+        if new_payment_code is None:
+            prefix = {"netflix": "NETFLIX", "spotify": "SPOTIFY"}.get(row.get("service_type"), "PAY")
+            new_payment_code = payment_service.generate_internal_payment_code(prefix)
 
         # Insert new payment order with coupon snapshots preserved
         orig_price_snap = row.get("original_price_vnd_snapshot") or row["amount_vnd"]
@@ -3003,7 +3043,30 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transf
             )
 
         # If plan purchase, re-link existing activation order
-        if row["purpose"] == "plan_purchase":
+        if row["purpose"] == "plan_purchase" and row.get("service_type") == "netflix":
+            netflix_order = conn.execute(
+                "SELECT * FROM netflix_orders WHERE payment_order_id=? AND status IN ('awaiting_payment','cancelled')",
+                (old_payment_id,),
+            ).fetchone()
+            if not netflix_order:
+                conn.execute("ROLLBACK")
+                return ("netflix_order_missing", "Netflix order is no longer awaiting payment.")
+            if not netflix_order["stock_reserved"]:
+                reserved = conn.execute("""UPDATE netflix_products SET provider_stock=provider_stock-1,updated_at=?
+                    WHERE plan_code=? AND provider_available=1 AND provider_stock>0""",
+                    (now,netflix_order["plan_code"]))
+                if reserved.rowcount != 1:
+                    conn.execute("ROLLBACK")
+                    return ("out_of_stock", "Netflix product is no longer in stock.")
+            updated = conn.execute(
+                "UPDATE netflix_orders SET payment_order_id=?,status='awaiting_payment',stock_reserved=1,updated_at=? WHERE id=? AND status IN ('awaiting_payment','cancelled')",
+                (new_id, now, netflix_order["id"]),
+            )
+            if updated.rowcount != 1:
+                conn.execute("ROLLBACK")
+                return ("netflix_order_missing", "Netflix order is no longer awaiting payment.")
+
+        if row["purpose"] == "plan_purchase" and row.get("service_type") != "netflix":
             act = conn.execute(
                 "SELECT id, status FROM activation_orders WHERE payment_order_id = ? ORDER BY id DESC LIMIT 1",
                 (old_payment_id,),
@@ -3019,6 +3082,10 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code, new_transf
         conn.execute("COMMIT")
         new_row = get_payment_order_by_id(new_id)
         return ("ok", new_row)
+    except payment_service.PaymentCodePoolExhaustedError:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
     except Exception as e:
         try:
             conn.execute("ROLLBACK")

@@ -309,9 +309,22 @@ def confirm_payment(payment_id_or_ref, bank_transaction_id=None, current_app_ins
         recover_expired=recover_expired,
     )
     if status != "ok":
+        if status == "already_paid" and pay.get("purpose") == "plan_purchase" and pay.get("service_type") == "netflix":
+            from .netflix.storage import enqueue_paid_payment
+            enqueue_paid_payment(payment_id)
         return (status, res)
 
     pay_order = res
+    if pay_order.get("purpose") == "plan_purchase" and pay_order.get("service_type") == "netflix":
+        # Netflix has its own order table and durable outbox; it never enters
+        # activation_orders or the Locket account queue.
+        from .netflix.storage import enqueue_paid_payment
+        netflix_order = enqueue_paid_payment(payment_id)
+        if netflix_order:
+            pay_order["netflix_order_id"] = netflix_order["id"]
+            pay_order["netflix_status"] = netflix_order["status"]
+        return ("ok", pay_order)
+
     # Dispatch the paid order according to the immutable fulfillment snapshot.
     if pay_order["purpose"] == "plan_purchase":
         conn = db.get_conn()
@@ -373,4 +386,7 @@ def reject_payment(payment_id_or_ref, status="cancelled", note=None, audit_conte
     )
     if result != "ok":
         return (result, payload)
+    if payload.get("service_type") == "netflix":
+        from .netflix.storage import cancel_payment
+        cancel_payment(payload["id"])
     return ("ok", payload)
