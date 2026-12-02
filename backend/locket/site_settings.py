@@ -383,8 +383,10 @@ def set_popup(value):
 
 
 def get_maintenance():
-    with _lock:
-        return _read(MAINT_KEY)
+    # SQLite supplies a consistent snapshot on this thread's connection. Avoid
+    # waiting for _lock while holding a DB write transaction: a settings writer
+    # can hold _lock while it waits for that transaction to commit.
+    return _read(MAINT_KEY)
 
 
 def set_maintenance(value):

@@ -1,3 +1,5 @@
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
@@ -44,7 +46,11 @@ export const AdminPayments: React.FC = () => {
   const [rejectReason, setRejectReason] = useState('');
   const [isRejecting, setIsRejecting] = useState(false);
 
+  const requests = useLatestAdminRequest(JSON.stringify([searchQuery, statusFilter, purposeFilter, page, limit]));
+
   const loadPayments = useCallback(async (silent = false) => {
+    const ticket = requests.begin({ silent: silent });
+    if (!ticket) return;
     try {
       if (!silent) {
         setIsLoading(true);
@@ -57,6 +63,7 @@ export const AdminPayments: React.FC = () => {
         page,
         limit,
       });
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setPayments(res.items);
         setTotal(res.pagination.total);
@@ -65,11 +72,15 @@ export const AdminPayments: React.FC = () => {
         if (page > nextPages) setPage(nextPages);
       }
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       if (!silent) setError(err.message || 'Không thể tải danh sách thanh toán.');
     } finally {
-      if (!silent) setIsLoading(false);
+      if (ticket.isCurrent() && !silent) setIsLoading(false);
+      ticket.finish();
     }
-  }, [searchQuery, statusFilter, purposeFilter, page, limit]);
+  }, [searchQuery, statusFilter, purposeFilter, page, limit, requests]);
+
+  useAdminRefresh(loadPayments);
 
   useEffect(() => {
     loadPayments();
@@ -158,13 +169,13 @@ export const AdminPayments: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Search and Filters */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
-        <form onSubmit={handleSearchSubmit} className="flex-1 flex items-center gap-2">
+      <div className="admin-page-toolbar flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+        <form onSubmit={handleSearchSubmit} className="admin-search-form flex-1 flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-            <input
+            <input aria-label="Tìm theo mã chuyển khoản, mã thanh toán hoặc mã ngân hàng..."
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -180,9 +191,9 @@ export const AdminPayments: React.FC = () => {
           </button>
         </form>
 
-        <div className="flex items-center gap-2.5 shrink-0 overflow-x-auto">
+        <div className="admin-filter-row flex items-center gap-2.5 shrink-0 overflow-x-auto">
           {/* Status Filter */}
-          <select
+          <select aria-label="Tất cả trạng thái"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -199,7 +210,7 @@ export const AdminPayments: React.FC = () => {
           </select>
 
           {/* Purpose Filter */}
-          <select
+          <select aria-label="Tất cả mục đích"
             value={purposeFilter}
             onChange={(e) => {
               setPurposeFilter(e.target.value);
@@ -234,7 +245,7 @@ export const AdminPayments: React.FC = () => {
       {/* Payments Table */}
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400">
                 <th className="py-3.5 px-4 font-semibold">ID</th>
@@ -266,34 +277,34 @@ export const AdminPayments: React.FC = () => {
               ) : (
                 payments.map((pm) => (
                   <tr key={pm.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-bold text-zinc-400">#{pm.id}</td>
-                    <td className="py-3.5 px-4 font-mono font-bold text-amber-300">
+                    <td data-label="ID" className="py-3.5 px-4 font-mono font-bold text-zinc-400">#{pm.id}</td>
+                    <td data-label="Mã Chuyển Khoản" className="py-3.5 px-4 font-mono font-bold text-amber-300">
                       {pm.transfer_code || pm.payment_code}
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-200">
+                    <td data-label="Người dùng" className="py-3.5 px-4 text-zinc-200">
                       {pm.customer_username || pm.customer_email || `User #${pm.user_id}`}
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-emerald-400">
+                    <td data-label="Số tiền (VND)" className="py-3.5 px-4 font-bold text-emerald-400">
                       {formatVnd(pm.amount_vnd)}
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-amber-400">
+                    <td data-label="Coin" className="py-3.5 px-4 font-bold text-amber-400">
                       {pm.coin_amount ? `${pm.coin_amount} Coin` : '---'}
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-300">
+                    <td data-label="Mục đích" className="py-3.5 px-4 text-zinc-300">
                       {pm.purpose === 'wallet_topup' ? 'Nạp Ví Coin' : 'Mua Gói'}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="Trạng thái" className="py-3.5 px-4">
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(pm.status)}`}>
                         {pm.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-[11px] text-zinc-400">
+                    <td data-label="Mã GD Ngân Hàng" className="py-3.5 px-4 font-mono text-[11px] text-zinc-400">
                       {pm.bank_transaction_id || '---'}
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
+                    <td data-label="Ngày tạo" className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
                       {formatDate(pm.created_at)}
                     </td>
-                    <td className="py-3.5 px-4 text-right">
+                    <td data-label="Xử lý" data-admin-actions="true" className="py-3.5 px-4 text-right">
                       {pm.status === 'pending' || pm.status === 'expired' || pm.status === 'underpaid' || pm.status === 'review_needed' ? (
                         <div className="flex items-center justify-end gap-1.5">
                           <button
@@ -312,6 +323,7 @@ export const AdminPayments: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => {
+                              setError(null);
                               setRejectModalPayment(pm);
                               setRejectReason('');
                             }}
@@ -333,13 +345,13 @@ export const AdminPayments: React.FC = () => {
         </div>
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
+        <div className="admin-pagination flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
           <div>
             Tổng cộng: <span className="font-bold text-zinc-200">{total}</span> giao dịch (Trang {page}/{pages || 1})
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
+            <button aria-label="Trang trước"
               type="button"
               disabled={page <= 1 || isLoading}
               onClick={() => setPage((p) => Math.max(p - 1, 1))}
@@ -348,7 +360,7 @@ export const AdminPayments: React.FC = () => {
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="px-2 font-bold text-zinc-200">{page}</span>
-            <button
+            <button aria-label="Trang sau"
               type="button"
               disabled={page >= pages || isLoading}
               onClick={() => setPage((p) => Math.min(p + 1, pages))}
@@ -366,6 +378,7 @@ export const AdminPayments: React.FC = () => {
           isOpen={Boolean(confirmModalPayment)}
           onClose={() => setConfirmModalPayment(null)}
           title="Xác Nhận Thanh Toán Thủ Công"
+          dismissible={!isConfirming}
           maxWidth="md"
         >
           <div className="space-y-4 text-xs">
@@ -396,10 +409,10 @@ export const AdminPayments: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-zinc-300 font-semibold mb-1">
+              <label htmlFor="admin-adminpayments-1" className="block text-zinc-300 font-semibold mb-1">
                 Mã giao dịch ngân hàng (tùy chọn):
               </label>
-              <input
+              <input id="admin-adminpayments-1"
                 type="text"
                 value={bankTxId}
                 onChange={(e) => setBankTxId(e.target.value)}
@@ -409,10 +422,10 @@ export const AdminPayments: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-zinc-300 font-semibold mb-1">
+              <label htmlFor="admin-adminpayments-2" className="block text-zinc-300 font-semibold mb-1">
                 Lý do xác nhận thủ công *
               </label>
-              <textarea
+              <textarea id="admin-adminpayments-2"
                 ref={manualReasonRef}
                 value={manualReason}
                 onChange={(e) => {
@@ -434,6 +447,7 @@ export const AdminPayments: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setConfirmModalPayment(null)}
+                disabled={isConfirming}
                 className="rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-700"
               >
                 Hủy
@@ -454,7 +468,7 @@ export const AdminPayments: React.FC = () => {
 
       {/* Reject Payment Dialog */}
       {rejectModalPayment && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(rejectModalPayment)}
           onClose={() => setRejectModalPayment(null)}
           onConfirm={handleRejectAction}

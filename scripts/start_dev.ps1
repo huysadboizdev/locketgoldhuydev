@@ -2,6 +2,7 @@
 # Script Khoi dong moi truong Development Locket Gold (Backend + Frontend)
 # ==============================================================================
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "python_probe.ps1")
 
 # Duong dan tuong doi dong theo vi tri cua thu muc scripts
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -32,9 +33,36 @@ if (-not (Test-Path (Join-Path $FrontendDir "package.json"))) {
 }
 
 $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
-if (-not $pythonCmd) {
-    Write-Host "[LOI] Khong tim thay python trong PATH. Vui long cai dat Python >= 3.9." -ForegroundColor Red
+$venvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+$pythonCandidates = @()
+if (Test-Path -LiteralPath $venvPython) { $pythonCandidates += $venvPython }
+if ($pythonCmd -and $pythonCmd.Source -notin $pythonCandidates) { $pythonCandidates += $pythonCmd.Source }
+
+$PythonExecutable = $null
+$backendImports = "import flask, requests, dotenv, jwt, PIL, cloudinary, pillow_heif"
+foreach ($candidate in $pythonCandidates) {
+    if (Test-PythonImport -Executable $candidate -Code $backendImports) {
+        $PythonExecutable = $candidate
+        break
+    }
+}
+if (-not $PythonExecutable) {
+    Write-Host "[LOI] Python chua co du cac thu vien backend (Flask, requests, PyJWT, Pillow...)." -ForegroundColor Red
+    if (Test-Path -LiteralPath $venvPython) {
+        Write-Host "Chay cac lenh sau de cai dependency vao .venv:" -ForegroundColor Yellow
+        Write-Host "  & .\.venv\Scripts\python.exe -m ensurepip --upgrade"
+        Write-Host "  & .\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt"
+    } else {
+        Write-Host "Tao .venv va cai dependency bang cac lenh sau:" -ForegroundColor Yellow
+        Write-Host "  python -m venv .venv"
+        Write-Host "  & .\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt"
+    }
     exit 1
+}
+
+Write-Host "  -> Python backend: $PythonExecutable" -ForegroundColor Gray
+if (-not (Test-PythonImport -Executable $PythonExecutable -Code "import cryptography")) {
+    Write-Host "  -> Luu y: chua co cryptography; web local van chay, nhung cua hang Netflix chua the ma hoa/giao key." -ForegroundColor Yellow
 }
 
 $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue
@@ -85,7 +113,8 @@ if ($portOccupied) {
         $requiredRouteProbeUrls = @(
             "http://127.0.0.1:5001/api/admin/payments/0/manual-confirm",
             "http://127.0.0.1:5001/api/admin/coupons",
-            "http://127.0.0.1:5001/api/admin/site-settings"
+            "http://127.0.0.1:5001/api/admin/site-settings",
+            "http://127.0.0.1:5001/api/admin/netflix/status"
         )
         foreach ($routeProbeUrl in $requiredRouteProbeUrls) {
             $routeProbe = Invoke-WebRequest -Uri $routeProbeUrl -Method Options -TimeoutSec 3 -UseBasicParsing -ErrorAction Stop
@@ -123,7 +152,7 @@ if (-not $portOccupied) {
     }
 
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = "python"
+    $startInfo.FileName = $PythonExecutable
     $startInfo.Arguments = "wsgi.py"
     $startInfo.WorkingDirectory = $BackendDir
     $startInfo.RedirectStandardOutput = $true
@@ -153,6 +182,7 @@ if (-not $portOccupied) {
         $elapsed += 0.5
 
         if ($BackendProc.HasExited) {
+            Start-Sleep -Milliseconds 300
             Write-Host "`n[LOI] Tien trinh Backend da thoat dot ngot (ExitCode: $($BackendProc.ExitCode))." -ForegroundColor Red
             if (Test-Path $BackendLog) {
                 Write-Host "--- LOG BACKEND ---" -ForegroundColor Red

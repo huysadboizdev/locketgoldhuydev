@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { fromLocalDateTime, toLocalDateTime } from '../../utils/localDateTime';
 import {
   Ticket,
   Plus,
@@ -77,6 +80,10 @@ export const AdminCoupons: React.FC = () => {
   const [formUsageLimitPerUser, setFormUsageLimitPerUser] = useState<string>('1');
   const [formStartsAt, setFormStartsAt] = useState<string>('');
   const [formEndsAt, setFormEndsAt] = useState<string>('');
+  const scheduleSnapshot = useRef<{
+    startsAt: number | null | undefined; endsAt: number | null | undefined;
+    startsInput: string; endsInput: string;
+  }>({ startsAt: null, endsAt: null, startsInput: '', endsInput: '' });
   const [formIsActive, setFormIsActive] = useState<boolean>(true);
   const [formPlanIds, setFormPlanIds] = useState<number[]>([]);
 
@@ -84,6 +91,17 @@ export const AdminCoupons: React.FC = () => {
   const [statsModalCoupon, setStatsModalCoupon] = useState<AdminCoupon | null>(null);
   const [couponStats, setCouponStats] = useState<AdminCouponStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const statsGeneration = useRef(0);
+  useEffect(() => () => { statsGeneration.current += 1; }, []);
+
+  const handleCloseStats = () => {
+    statsGeneration.current += 1;
+    setStatsModalCoupon(null);
+    setCouponStats(null);
+    setStatsError(null);
+    setIsLoadingStats(false);
+  };
 
   // Delete Dialog states
   const [deleteTarget, setDeleteTarget] = useState<AdminCoupon | null>(null);
@@ -101,7 +119,11 @@ export const AdminCoupons: React.FC = () => {
   }, []);
 
   // Fetch Coupons with filtering
+  const requests = useLatestAdminRequest(JSON.stringify([searchQuery, statusFilter, currentPage]));
+
   const loadCoupons = useCallback(async () => {
+    const ticket = requests.begin({ silent: false });
+    if (!ticket) return;
     try {
       setIsLoading(true);
       setError(null);
@@ -112,6 +134,7 @@ export const AdminCoupons: React.FC = () => {
         limit: 10,
       });
 
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setCoupons(res.items || res.coupons || []);
         const nextPages = Math.max(1, res.pagination?.pages || res.pages || 1);
@@ -120,11 +143,15 @@ export const AdminCoupons: React.FC = () => {
         setTotalCoupons(res.pagination?.total || res.total || 0);
       }
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       setError(err.message || 'Lỗi khi tải danh sách mã giảm giá.');
     } finally {
-      setIsLoading(false);
+      if (ticket.isCurrent()) setIsLoading(false);
+      ticket.finish();
     }
-  }, [searchQuery, statusFilter, currentPage]);
+  }, [searchQuery, statusFilter, currentPage, requests]);
+
+  useAdminRefresh(loadCoupons);
 
   useEffect(() => {
     loadCoupons();
@@ -144,6 +171,7 @@ export const AdminCoupons: React.FC = () => {
     setFormUsageLimitPerUser('1');
     setFormStartsAt('');
     setFormEndsAt('');
+    scheduleSnapshot.current = { startsAt: null, endsAt: null, startsInput: '', endsInput: '' };
     setFormIsActive(true);
     setFormPlanIds([]);
     setFormError(null);
@@ -162,12 +190,11 @@ export const AdminCoupons: React.FC = () => {
     setFormMinOrderVnd(coupon.min_order_vnd || 1000);
     setFormUsageLimitTotal(coupon.usage_limit_total ? String(coupon.usage_limit_total) : '');
     setFormUsageLimitPerUser(coupon.usage_limit_per_user ? String(coupon.usage_limit_per_user) : '');
-    setFormStartsAt(
-      coupon.starts_at ? new Date(coupon.starts_at * 1000).toISOString().slice(0, 16) : ''
-    );
-    setFormEndsAt(
-      coupon.ends_at ? new Date(coupon.ends_at * 1000).toISOString().slice(0, 16) : ''
-    );
+    const startsInput = toLocalDateTime(coupon.starts_at);
+    const endsInput = toLocalDateTime(coupon.ends_at);
+    scheduleSnapshot.current = { startsAt: coupon.starts_at, endsAt: coupon.ends_at, startsInput, endsInput };
+    setFormStartsAt(startsInput);
+    setFormEndsAt(endsInput);
     setFormIsActive(Boolean(coupon.is_active));
     setFormPlanIds(coupon.applicable_plan_ids || []);
     setFormError(null);
@@ -254,8 +281,8 @@ export const AdminCoupons: React.FC = () => {
         min_order_vnd: formMinOrderVnd,
         usage_limit_total: parsedLimitTotal,
         usage_limit_per_user: parsedLimitPerUser,
-        starts_at: formStartsAt ? Math.floor(new Date(formStartsAt).getTime() / 1000) : null,
-        ends_at: formEndsAt ? Math.floor(new Date(formEndsAt).getTime() / 1000) : null,
+        starts_at: fromLocalDateTime(formStartsAt, scheduleSnapshot.current.startsAt, scheduleSnapshot.current.startsInput),
+        ends_at: fromLocalDateTime(formEndsAt, scheduleSnapshot.current.endsAt, scheduleSnapshot.current.endsInput),
         is_active: formIsActive,
         plan_ids: formPlanIds,
       };
@@ -295,18 +322,22 @@ export const AdminCoupons: React.FC = () => {
 
   // Open Stats Modal
   const handleOpenStats = async (coupon: AdminCoupon) => {
+    const generation = ++statsGeneration.current;
     setStatsModalCoupon(coupon);
     setCouponStats(null);
+    setStatsError(null);
     setIsLoadingStats(true);
     try {
       const res = await fetchAdminCouponStats(coupon.id);
-      if (res.success && res.stats) {
-        setCouponStats(res.stats);
-      }
+      if (generation !== statsGeneration.current) return;
+      if (!res.success) throw new Error('Lỗi khi lấy dữ liệu thống kê mã giảm giá.');
+      setCouponStats(res.stats || null);
     } catch (err: any) {
-      setError(err.message || 'Lỗi khi lấy dữ liệu thống kê mã giảm giá.');
+      if (generation === statsGeneration.current) {
+        setStatsError(err.message || 'Lỗi khi lấy dữ liệu thống kê mã giảm giá.');
+      }
     } finally {
-      setIsLoadingStats(false);
+      if (generation === statsGeneration.current) setIsLoadingStats(false);
     }
   };
 
@@ -328,7 +359,7 @@ export const AdminCoupons: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Alert Notices */}
       {notice && (
         <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-300 flex items-center gap-2">
@@ -345,7 +376,7 @@ export const AdminCoupons: React.FC = () => {
       )}
 
       {/* Top Header & Action Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="admin-page-toolbar flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <Ticket className="h-5 w-5 text-amber-500" />
@@ -357,7 +388,7 @@ export const AdminCoupons: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
+          <button aria-label="Làm mới"
             type="button"
             onClick={loadCoupons}
             disabled={isLoading}
@@ -379,7 +410,7 @@ export const AdminCoupons: React.FC = () => {
       </div>
 
       {/* Search & Status Filters */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="admin-page-toolbar flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Status Filter Tabs */}
         <div className="flex items-center gap-1.5 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-1.5 backdrop-blur-md overflow-x-auto">
           {[
@@ -409,7 +440,7 @@ export const AdminCoupons: React.FC = () => {
         {/* Search Input */}
         <div className="relative min-w-[240px] sm:w-72">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-          <input
+          <input aria-label="Tìm theo mã hoặc tên..."
             type="text"
             value={searchQuery}
             onChange={(e) => {
@@ -425,7 +456,7 @@ export const AdminCoupons: React.FC = () => {
       {/* Coupons Table */}
       <div className="rounded-3xl border border-zinc-800 bg-zinc-900/80 shadow-xl overflow-hidden backdrop-blur-md">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400 font-semibold">
                 <th className="py-3.5 px-4">Mã Coupon & Tên</th>
@@ -460,7 +491,7 @@ export const AdminCoupons: React.FC = () => {
                   return (
                     <tr key={coupon.id} className="hover:bg-zinc-800/30 transition-colors">
                       {/* Code & Name */}
-                      <td className="py-3.5 px-4">
+                      <td data-label="Mã Coupon & Tên" className="py-3.5 px-4">
                         <div className="flex items-center gap-2">
                           <span className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 font-mono font-black text-amber-400 text-xs">
                             {coupon.code}
@@ -478,7 +509,7 @@ export const AdminCoupons: React.FC = () => {
                       </td>
 
                       {/* Discount Value */}
-                      <td className="py-3.5 px-4">
+                      <td data-label="Mức Giảm Giá" className="py-3.5 px-4">
                         <div className="font-bold text-amber-400 flex items-center gap-1">
                           {isPercent ? (
                             <>
@@ -500,14 +531,14 @@ export const AdminCoupons: React.FC = () => {
                       </td>
 
                       {/* Min Order */}
-                      <td className="py-3.5 px-4">
+                      <td data-label="Đơn Tối Thiểu" className="py-3.5 px-4">
                         <span className="font-mono text-zinc-300">
                           {formatVND(coupon.min_order_vnd)}
                         </span>
                       </td>
 
                       {/* Usage */}
-                      <td className="py-3.5 px-4">
+                      <td data-label="Lượt Đã Dùng" className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-white font-mono">
                             {coupon.redeemed_count ?? 0}
@@ -525,7 +556,7 @@ export const AdminCoupons: React.FC = () => {
                       </td>
 
                       {/* Applicable Plans */}
-                      <td className="py-3.5 px-4">
+                      <td data-label="Gói Áp Dụng" className="py-3.5 px-4">
                         {coupon.applicable_plan_ids && coupon.applicable_plan_ids.length > 0 ? (
                           <div className="flex flex-wrap gap-1 max-w-[180px]">
                             {coupon.applicable_plan_ids.map((pid) => {
@@ -548,7 +579,7 @@ export const AdminCoupons: React.FC = () => {
                       </td>
 
                       {/* Status Toggle */}
-                      <td className="py-3.5 px-4 text-center">
+                      <td data-label="Trạng Thái" className="py-3.5 px-4 text-center">
                         <button
                           type="button"
                           onClick={() => handleToggleActive(coupon)}
@@ -581,7 +612,7 @@ export const AdminCoupons: React.FC = () => {
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
+                      <td data-label="Hành Động" className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
@@ -603,7 +634,7 @@ export const AdminCoupons: React.FC = () => {
 
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(coupon)}
+                            onClick={() => { setError(null); setDeleteTarget(coupon); }}
                             className="rounded-lg p-2 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400 transition"
                             title="Xóa mã"
                           >
@@ -653,6 +684,7 @@ export const AdminCoupons: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingCoupon ? `Chỉnh Sửa Mã: ${editingCoupon.code}` : 'Tạo Mã Giảm Giá Mới'}
+        dismissible={!isSaving}
         maxWidth="2xl"
       >
         <form onSubmit={handleSaveCoupon} className="space-y-4 text-xs">
@@ -666,10 +698,10 @@ export const AdminCoupons: React.FC = () => {
           {/* Row 1: Code & Name */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-1" className="block font-bold text-zinc-300 mb-1">
                 Mã giảm giá (Code) <span className="text-rose-400">*</span>
               </label>
-              <input
+              <input id="admin-admincoupons-1"
                 type="text"
                 value={formCode}
                 onChange={(e) => setFormCode(e.target.value.toUpperCase())}
@@ -680,10 +712,10 @@ export const AdminCoupons: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-2" className="block font-bold text-zinc-300 mb-1">
                 Tên chương trình <span className="text-rose-400">*</span>
               </label>
-              <input
+              <input id="admin-admincoupons-2"
                 type="text"
                 value={formName}
                 onChange={(e) => setFormName(e.target.value)}
@@ -696,8 +728,8 @@ export const AdminCoupons: React.FC = () => {
 
           {/* Description */}
           <div>
-            <label className="block font-bold text-zinc-300 mb-1">Mô tả chi tiết</label>
-            <textarea
+            <label htmlFor="admin-admincoupons-3" className="block font-bold text-zinc-300 mb-1">Mô tả chi tiết</label>
+            <textarea id="admin-admincoupons-3"
               value={formDescription}
               onChange={(e) => setFormDescription(e.target.value)}
               rows={2}
@@ -709,8 +741,8 @@ export const AdminCoupons: React.FC = () => {
           {/* Row 2: Discount Type & Value */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">Loại chiết khấu</label>
-              <select
+              <label htmlFor="admin-admincoupons-4" className="block font-bold text-zinc-300 mb-1">Loại chiết khấu</label>
+              <select id="admin-admincoupons-4"
                 value={formDiscountType}
                 onChange={(e) => {
                   const type = e.target.value as 'percent' | 'fixed_vnd';
@@ -729,11 +761,11 @@ export const AdminCoupons: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-5" className="block font-bold text-zinc-300 mb-1">
                 Mức giảm {formDiscountType === 'percent' ? '(1% - 99%)' : '(Bội số 1.000 VNĐ)'}{' '}
                 <span className="text-rose-400">*</span>
               </label>
-              <input
+              <input id="admin-admincoupons-5"
                 type="number"
                 value={formDiscountValue}
                 onChange={(e) => setFormDiscountValue(Math.max(0, parseInt(e.target.value) || 0))}
@@ -749,10 +781,10 @@ export const AdminCoupons: React.FC = () => {
           {/* Row 3: Max Discount (for percent) & Min Order VND */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-6" className="block font-bold text-zinc-300 mb-1">
                 Giảm tối đa (VNĐ) {formDiscountType === 'percent' ? '(Tùy chọn)' : '(Không áp dụng)'}
               </label>
-              <input
+              <input id="admin-admincoupons-6"
                 type="number"
                 value={formMaxDiscountVnd}
                 onChange={(e) => setFormMaxDiscountVnd(e.target.value)}
@@ -764,10 +796,10 @@ export const AdminCoupons: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-7" className="block font-bold text-zinc-300 mb-1">
                 Đơn hàng tối thiểu (VNĐ) <span className="text-rose-400">*</span>
               </label>
-              <input
+              <input id="admin-admincoupons-7"
                 type="number"
                 value={formMinOrderVnd}
                 onChange={(e) => setFormMinOrderVnd(Math.max(1000, parseInt(e.target.value) || 1000))}
@@ -782,10 +814,10 @@ export const AdminCoupons: React.FC = () => {
           {/* Row 4: Total Limit & Per-User Limit */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-8" className="block font-bold text-zinc-300 mb-1">
                 Tổng lượt sử dụng toàn sàn
               </label>
-              <input
+              <input id="admin-admincoupons-8"
                 type="number"
                 value={formUsageLimitTotal}
                 onChange={(e) => setFormUsageLimitTotal(e.target.value)}
@@ -796,10 +828,10 @@ export const AdminCoupons: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-9" className="block font-bold text-zinc-300 mb-1">
                 Lượt sử dụng tối đa mỗi khách
               </label>
-              <input
+              <input id="admin-admincoupons-9"
                 type="number"
                 value={formUsageLimitPerUser}
                 onChange={(e) => setFormUsageLimitPerUser(e.target.value)}
@@ -811,12 +843,13 @@ export const AdminCoupons: React.FC = () => {
           </div>
 
           {/* Row 5: Schedule window */}
+          <p className="text-xs text-zinc-400">Giờ trên thiết bị</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-10" className="block font-bold text-zinc-300 mb-1">
                 Thời gian bắt đầu (Tùy chọn)
               </label>
-              <input
+              <input id="admin-admincoupons-10"
                 type="datetime-local"
                 value={formStartsAt}
                 onChange={(e) => setFormStartsAt(e.target.value)}
@@ -825,10 +858,10 @@ export const AdminCoupons: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-bold text-zinc-300 mb-1">
+              <label htmlFor="admin-admincoupons-11" className="block font-bold text-zinc-300 mb-1">
                 Thời gian kết thúc (Tùy chọn)
               </label>
-              <input
+              <input id="admin-admincoupons-11"
                 type="datetime-local"
                 value={formEndsAt}
                 onChange={(e) => setFormEndsAt(e.target.value)}
@@ -887,6 +920,7 @@ export const AdminCoupons: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsModalOpen(false)}
+              disabled={isSaving}
               className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800"
             >
               Hủy
@@ -906,7 +940,7 @@ export const AdminCoupons: React.FC = () => {
       {/* STATS MODAL */}
       <Modal
         isOpen={Boolean(statsModalCoupon)}
-        onClose={() => setStatsModalCoupon(null)}
+        onClose={handleCloseStats}
         title={`Thống Kê Mã Giảm Giá: ${statsModalCoupon?.code || ''}`}
         maxWidth="4xl"
       >
@@ -915,6 +949,15 @@ export const AdminCoupons: React.FC = () => {
             <div className="py-12 text-center text-zinc-500">
               <Loader2 className="h-6 w-6 animate-spin mx-auto text-amber-500 mb-2" />
               <span>Đang tải số liệu thống kê...</span>
+            </div>
+          ) : statsError ? (
+            <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
+              <p>{statsError}</p>
+              <button type="button" disabled={isLoadingStats}
+                onClick={() => { if (statsModalCoupon) void handleOpenStats(statsModalCoupon); }}
+                className="mt-3 rounded-lg border border-rose-500/30 px-3 py-2 font-semibold disabled:opacity-50">
+                Thử tải lại
+              </button>
             </div>
           ) : !couponStats ? (
             <div className="py-8 text-center text-zinc-500">
@@ -961,7 +1004,7 @@ export const AdminCoupons: React.FC = () => {
 
                 <div className="rounded-2xl border border-zinc-800 bg-zinc-950/40 overflow-hidden">
                   <div className="overflow-x-auto max-h-72">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table role="table" className="admin-table w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400">
                           <th className="py-2.5 px-3">Thời Gian</th>
@@ -982,24 +1025,24 @@ export const AdminCoupons: React.FC = () => {
                         ) : (
                           couponStats.recent_redemptions.map((item) => (
                             <tr key={item.id} className="hover:bg-zinc-800/20">
-                              <td className="py-2.5 px-3 font-mono text-zinc-400 text-[11px]">
+                              <td data-label="Thời Gian" className="py-2.5 px-3 font-mono text-zinc-400 text-[11px]">
                                 {formatDate(item.created_at)}
                               </td>
-                              <td className="py-2.5 px-3">
+                              <td data-label="Khách Hàng" className="py-2.5 px-3">
                                 <span className="font-semibold text-white">
                                   {item.username || item.email || `User #${item.user_id}`}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-3 font-mono text-zinc-400">
+                              <td data-label="Giá Gốc" className="py-2.5 px-3 font-mono text-zinc-400">
                                 {formatVND(item.original_vnd)}
                               </td>
-                              <td className="py-2.5 px-3 font-mono text-rose-400 font-bold">
+                              <td data-label="Đã Giảm" className="py-2.5 px-3 font-mono text-rose-400 font-bold">
                                 -{formatVND(item.discount_vnd)}
                               </td>
-                              <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold">
+                              <td data-label="Thực Trả" className="py-2.5 px-3 font-mono text-emerald-400 font-bold">
                                 {formatVND(item.final_price_vnd)}
                               </td>
-                              <td className="py-2.5 px-3 text-center">
+                              <td data-label="Trạng Thái" className="py-2.5 px-3 text-center">
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                     item.status === 'redeemed'
@@ -1030,7 +1073,7 @@ export const AdminCoupons: React.FC = () => {
           <div className="flex justify-end pt-2">
             <button
               type="button"
-              onClick={() => setStatsModalCoupon(null)}
+              onClick={handleCloseStats}
               className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800"
             >
               Đóng
@@ -1041,7 +1084,7 @@ export const AdminCoupons: React.FC = () => {
 
       {/* CONFIRM DELETE DIALOG */}
       {deleteTarget && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(deleteTarget)}
           onClose={() => setDeleteTarget(null)}
           onConfirm={handleConfirmDelete}

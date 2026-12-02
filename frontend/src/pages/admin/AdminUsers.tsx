@@ -1,4 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useAuth } from '../../hooks/useAuth';
+import { ApiError } from '../../api/client';
+import { beginWalletOperation, finishWalletOperation, readWalletOperation, type WalletOperation } from '../../utils/adminWalletOperation';
 import {
   Search,
   Eye,
@@ -24,6 +29,8 @@ import {
 import type { AdminUser, AdminUserDetailResponse } from '../../types/admin';
 
 export const AdminUsers: React.FC = () => {
+  const { user: admin } = useAuth();
+  const adminId = admin?.id;
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -44,18 +51,32 @@ export const AdminUsers: React.FC = () => {
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
   // Wallet Adjust Modal
-  const [walletModalUser, setWalletModalUser] = useState<AdminUser | null>(null);
+  const [walletModalUser, setWalletModalUser] = useState<Pick<AdminUser, 'id' | 'username'> & Partial<AdminUser> | null>(null);
   const [walletDelta, setWalletDelta] = useState<number>(0);
   const [walletReason, setWalletReason] = useState('');
   const [isAdjustingWallet, setIsAdjustingWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [pendingWallet, setPendingWallet] = useState<WalletOperation | null>(null);
+  const walletSubmitting = useRef(false);
+
+  useEffect(() => {
+    setWalletModalUser(null);
+    setPendingWallet(null);
+    if (!adminId) return;
+    try { setPendingWallet(readWalletOperation(window.sessionStorage, adminId)); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Không đọc được thao tác ví.'); }
+  }, [adminId]);
 
   // Role Change Modal
   const [roleModalUser, setRoleModalUser] = useState<AdminUser | null>(null);
   const [targetRole, setTargetRole] = useState<'user' | 'admin'>('user');
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
 
+  const requests = useLatestAdminRequest(JSON.stringify([searchQuery, roleFilter, statusFilter, page, limit]));
+
   const loadUsers = useCallback(async () => {
+    const ticket = requests.begin({ silent: false });
+    if (!ticket) return;
     try {
       setIsLoading(true);
       setError(null);
@@ -66,6 +87,7 @@ export const AdminUsers: React.FC = () => {
         page,
         limit,
       });
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setUsers(res.items);
         setTotal(res.pagination.total);
@@ -74,11 +96,15 @@ export const AdminUsers: React.FC = () => {
         if (page > nextPages) setPage(nextPages);
       }
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       setError(err.message || 'Không thể tải danh sách người dùng.');
     } finally {
-      setIsLoading(false);
+      if (ticket.isCurrent()) setIsLoading(false);
+      ticket.finish();
     }
-  }, [searchQuery, roleFilter, statusFilter, page, limit]);
+  }, [searchQuery, roleFilter, statusFilter, page, limit, requests]);
+
+  useAdminRefresh(loadUsers);
 
   useEffect(() => {
     loadUsers();
@@ -118,9 +144,9 @@ export const AdminUsers: React.FC = () => {
   };
 
   const handleConfirmWalletAdjust = async () => {
-    if (!walletModalUser) return;
-    if (walletDelta === 0) {
-      setWalletError('Vui lòng nhập số Coin thay đổi khác 0.');
+    if (!walletModalUser || walletSubmitting.current) return;
+    if (!Number.isSafeInteger(walletDelta) || walletDelta === 0) {
+      setWalletError('Số Coin thay đổi phải là số nguyên, khác 0 và nằm trong giới hạn cho phép.');
       return;
     }
     if (!walletReason.trim()) {
@@ -128,20 +154,46 @@ export const AdminUsers: React.FC = () => {
       return;
     }
 
+    let operation: WalletOperation | null = null;
     try {
+      if (!adminId) throw new Error('Cần đăng nhập quản trị viên trước khi điều chỉnh ví.');
+      walletSubmitting.current = true;
       setIsAdjustingWallet(true);
       setWalletError(null);
-      const idempotencyKey = `adj_${walletModalUser.id}_${Date.now()}`;
-      await adjustAdminUserWallet(walletModalUser.id, walletDelta, walletReason, idempotencyKey);
+      operation = beginWalletOperation(window.sessionStorage, adminId, { userId: walletModalUser.id, amountCoin: walletDelta, reason: walletReason });
+      setPendingWallet(operation);
+      const result = await adjustAdminUserWallet(operation.userId, operation.amountCoin, operation.reason, operation.key);
+      if (!result.success) throw new Error('Chưa xác nhận được kết quả điều chỉnh ví.');
+      finishWalletOperation(window.sessionStorage, adminId, operation.key);
+      setPendingWallet(null);
       setWalletModalUser(null);
       setWalletDelta(0);
       setWalletReason('');
       loadUsers();
     } catch (err: any) {
+      const rejectedCodes = ['insufficient_balance', 'missing_amount', 'reason_required', 'invalid_amount', 'zero_amount', 'not_found'];
+      if (operation && adminId && err instanceof ApiError && [400, 404].includes(err.status) && rejectedCodes.includes(err.data?.error)) {
+        try { finishWalletOperation(window.sessionStorage, adminId, operation.key); setPendingWallet(null); }
+        catch (storageError) { setWalletError(storageError instanceof Error ? storageError.message : 'Không cập nhật được phiên.'); return; }
+      }
       setWalletError(err.message || 'Lỗi khi điều chỉnh số dư.');
     } finally {
+      walletSubmitting.current = false;
       setIsAdjustingWallet(false);
     }
+  };
+
+  const openWallet = (target: Pick<AdminUser, 'id' | 'username'> & Partial<AdminUser>) => {
+    try {
+      if (!adminId) throw new Error('Cần đăng nhập quản trị viên.');
+      const pending = readWalletOperation(window.sessionStorage, adminId);
+      setPendingWallet(pending);
+      if (pending && pending.userId !== target.id) throw new Error('Hãy tiếp tục thao tác ví chưa xác nhận trước khi điều chỉnh người dùng khác.');
+      setWalletModalUser(target);
+      setWalletDelta(pending?.amountCoin ?? 0);
+      setWalletReason(pending?.reason ?? '');
+      setWalletError(null);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Không mở được thao tác ví.'); }
   };
 
   const handleConfirmRoleChange = async () => {
@@ -164,13 +216,17 @@ export const AdminUsers: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
+      {pendingWallet && <div role="status" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-700 dark:text-amber-300">
+        <p>Thao tác ví cho người dùng #{pendingWallet.userId} chưa được xác nhận. Tiếp tục để kiểm tra cùng yêu cầu.</p>
+        <button type="button" disabled={isAdjustingWallet} onClick={() => openWallet(users.find(u => u.id === pendingWallet.userId) || { id: pendingWallet.userId, username: `User #${pendingWallet.userId}` })} className="mt-2 rounded-xl border border-amber-500/30 px-3 py-2 font-bold">Tiếp tục thao tác ví</button>
+      </div>}
       {/* Search & Filter Header */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
-        <form onSubmit={handleSearchSubmit} className="flex-1 flex items-center gap-2">
+      <div className="admin-page-toolbar flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+        <form onSubmit={handleSearchSubmit} className="admin-search-form flex-1 flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-            <input
+            <input aria-label="Tìm theo username, email hoặc tên..."
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -186,9 +242,9 @@ export const AdminUsers: React.FC = () => {
           </button>
         </form>
 
-        <div className="flex items-center gap-2.5 shrink-0 overflow-x-auto">
+        <div className="admin-filter-row flex items-center gap-2.5 shrink-0 overflow-x-auto">
           {/* Role Filter */}
-          <select
+          <select aria-label="Tất cả quyền"
             value={roleFilter}
             onChange={(e) => {
               setRoleFilter(e.target.value);
@@ -202,7 +258,7 @@ export const AdminUsers: React.FC = () => {
           </select>
 
           {/* Status Filter */}
-          <select
+          <select aria-label="Tất cả trạng thái"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -237,7 +293,7 @@ export const AdminUsers: React.FC = () => {
       {/* Users Table */}
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400">
                 <th className="py-3.5 px-4 font-semibold">ID</th>
@@ -267,8 +323,8 @@ export const AdminUsers: React.FC = () => {
               ) : (
                 users.map((u) => (
                   <tr key={u.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="py-3.5 px-4 font-mono text-zinc-400">#{u.id}</td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="ID" className="py-3.5 px-4 font-mono text-zinc-400">#{u.id}</td>
+                    <td data-label="Người dùng" className="py-3.5 px-4">
                       <div className="flex items-center gap-2.5">
                         <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-800 text-zinc-300 font-bold text-xs uppercase">
                           {u.username.charAt(0)}
@@ -279,10 +335,11 @@ export const AdminUsers: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="Vai trò" className="py-3.5 px-4">
                       <button
                         type="button"
                         onClick={() => {
+                          setError(null);
                           setRoleModalUser(u);
                           setTargetRole(u.role === 'admin' ? 'user' : 'admin');
                         }}
@@ -296,10 +353,11 @@ export const AdminUsers: React.FC = () => {
                         {u.role.toUpperCase()}
                       </button>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="Trạng thái" className="py-3.5 px-4">
                       <button
                         type="button"
                         onClick={() => {
+                          setError(null);
                           setStatusModalUser(u);
                           setStatusReason('');
                         }}
@@ -322,17 +380,12 @@ export const AdminUsers: React.FC = () => {
                         )}
                       </button>
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-amber-400">
+                    <td data-label="Số dư ví" className="py-3.5 px-4 font-bold text-amber-400">
                       <div className="flex items-center gap-1">
                         <span>{new Intl.NumberFormat('vi-VN').format(u.balance_coin ?? u.coin_balance ?? 0)} Coin</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            setWalletModalUser(u);
-                            setWalletDelta(0);
-                            setWalletReason('');
-                            setWalletError(null);
-                          }}
+                          onClick={() => openWallet(u)}
                           className="rounded-md bg-amber-500/10 p-1 text-amber-400 hover:bg-amber-500/20"
                           title="Điều chỉnh số dư ví"
                         >
@@ -340,14 +393,14 @@ export const AdminUsers: React.FC = () => {
                         </button>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-400">
+                    <td data-label="Đơn / GD" className="py-3.5 px-4 text-zinc-400">
                       <span className="font-semibold text-zinc-200">{u.order_count}</span> đơn /{' '}
                       <span className="font-semibold text-zinc-200">{u.payment_count}</span> GD
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
+                    <td data-label="Ngày tạo" className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
                       {formatDate(u.created_at)}
                     </td>
-                    <td className="py-3.5 px-4 text-right">
+                    <td data-label="Thao tác" data-admin-actions="true" className="py-3.5 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => handleOpenDetail(u.id)}
@@ -365,13 +418,13 @@ export const AdminUsers: React.FC = () => {
         </div>
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
+        <div className="admin-pagination flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
           <div>
             Tổng cộng: <span className="font-bold text-zinc-200">{total}</span> người dùng (Trang {page}/{pages || 1})
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
+            <button aria-label="Trang trước"
               type="button"
               disabled={page <= 1 || isLoading}
               onClick={() => setPage((p) => Math.max(p - 1, 1))}
@@ -380,7 +433,7 @@ export const AdminUsers: React.FC = () => {
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="px-2 font-bold text-zinc-200">{page}</span>
-            <button
+            <button aria-label="Trang sau"
               type="button"
               disabled={page >= pages || isLoading}
               onClick={() => setPage((p) => Math.min(p + 1, pages))}
@@ -433,7 +486,7 @@ export const AdminUsers: React.FC = () => {
               </h4>
               <div className="max-h-40 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/60 p-2">
                 {selectedUserDetail.wallet_transactions.length > 0 ? (
-                  <table className="w-full text-left text-[11px]">
+                  <table role="table" className="admin-table w-full text-left text-[11px]">
                     <thead className="text-zinc-500 border-b border-zinc-800">
                       <tr>
                         <th className="pb-1.5">Loại</th>
@@ -446,13 +499,13 @@ export const AdminUsers: React.FC = () => {
                     <tbody className="divide-y divide-zinc-900">
                       {selectedUserDetail.wallet_transactions.map((tx) => (
                         <tr key={tx.id}>
-                          <td className="py-1 font-semibold uppercase">{tx.type}</td>
-                          <td className={`py-1 font-bold ${tx.amount_coin > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          <td data-label="Loại" className="py-1 font-semibold uppercase">{tx.type}</td>
+                          <td data-label="Số lượng" className={`py-1 font-bold ${tx.amount_coin > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                             {tx.amount_coin > 0 ? `+${tx.amount_coin}` : tx.amount_coin}
                           </td>
-                          <td className="py-1 text-zinc-400">{tx.balance_after} Coin</td>
-                          <td className="py-1 text-zinc-400 truncate max-w-[150px]">{tx.description || tx.reference_id || '---'}</td>
-                          <td className="py-1 text-zinc-500">{formatDate(tx.created_at)}</td>
+                          <td data-label="Số dư sau" className="py-1 text-zinc-400">{tx.balance_after} Coin</td>
+                          <td data-label="Lý do / Ref" className="py-1 text-zinc-400 truncate max-w-[150px]">{tx.description || tx.reference_id || '---'}</td>
+                          <td data-label="Thời gian" className="py-1 text-zinc-500">{formatDate(tx.created_at)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -471,7 +524,7 @@ export const AdminUsers: React.FC = () => {
               </h4>
               <div className="max-h-40 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/60 p-2">
                 {selectedUserDetail.activation_orders.length > 0 ? (
-                  <table className="w-full text-left text-[11px]">
+                  <table role="table" className="admin-table w-full text-left text-[11px]">
                     <thead className="text-zinc-500 border-b border-zinc-800">
                       <tr>
                         <th className="pb-1.5">ID</th>
@@ -485,12 +538,12 @@ export const AdminUsers: React.FC = () => {
                     <tbody className="divide-y divide-zinc-900">
                       {selectedUserDetail.activation_orders.map((ord) => (
                         <tr key={ord.id}>
-                          <td className="py-1 font-mono text-zinc-500">#{ord.id}</td>
-                          <td className="py-1 font-semibold text-zinc-200">{ord.plan_name_snapshot}</td>
-                          <td className="py-1 font-mono text-amber-300">{ord.locket_username}</td>
-                          <td className="py-1 uppercase text-zinc-400">{ord.platform}</td>
-                          <td className="py-1 font-bold text-emerald-400">{ord.status}</td>
-                          <td className="py-1 text-zinc-500">{formatDate(ord.created_at)}</td>
+                          <td data-label="ID" className="py-1 font-mono text-zinc-500">#{ord.id}</td>
+                          <td data-label="Gói" className="py-1 font-semibold text-zinc-200">{ord.plan_name_snapshot}</td>
+                          <td data-label="Locket User" className="py-1 font-mono text-amber-300">{ord.locket_username}</td>
+                          <td data-label="Platform" className="py-1 uppercase text-zinc-400">{ord.platform}</td>
+                          <td data-label="Trạng thái" className="py-1 font-bold text-emerald-400">{ord.status}</td>
+                          <td data-label="Thời gian" className="py-1 text-zinc-500">{formatDate(ord.created_at)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -510,55 +563,61 @@ export const AdminUsers: React.FC = () => {
           isOpen={Boolean(walletModalUser)}
           onClose={() => setWalletModalUser(null)}
           title={`Điều Chỉnh Ví: ${walletModalUser.username}`}
+          dismissible={!isAdjustingWallet}
           maxWidth="md"
         >
           <div className="space-y-4 text-xs">
             <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3">
               <span className="text-zinc-400 block">Số dư hiện tại:</span>
               <span className="text-lg font-bold text-amber-400">
-                {new Intl.NumberFormat('vi-VN').format(walletModalUser.balance_coin ?? walletModalUser.coin_balance ?? 0)} Coin
+                {walletModalUser.balance_coin == null && walletModalUser.coin_balance == null ? 'Chưa tải số dư' : `${new Intl.NumberFormat('vi-VN').format(walletModalUser.balance_coin ?? walletModalUser.coin_balance ?? 0)} Coin`}
               </span>
             </div>
 
             <div>
-              <label className="block text-zinc-300 font-semibold mb-1">
+              <label htmlFor="admin-adminusers-1" className="block text-zinc-300 font-semibold mb-1">
                 Số lượng Coin thay đổi (+ cộng thêm, - trừ đi):
               </label>
-              <input
+              <input id="admin-adminusers-1"
+                disabled={isAdjustingWallet || !!pendingWallet}
                 type="number"
                 value={walletDelta}
-                onChange={(e) => setWalletDelta(parseInt(e.target.value, 10) || 0)}
+                onChange={(e) => setWalletDelta(Number(e.target.value) || 0)}
                 placeholder="Ví dụ: 50 hoặc -20"
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500 disabled:opacity-60"
               />
               <span className="text-[11px] text-zinc-500 mt-1 block">
-                Số dư sau thay đổi: <strong className="text-zinc-200">{(walletModalUser.balance_coin ?? walletModalUser.coin_balance ?? 0) + walletDelta} Coin</strong>
+                Số dư sau thay đổi: <strong className="text-zinc-200">{walletModalUser.balance_coin == null && walletModalUser.coin_balance == null ? 'Cần tải lại số dư' : `${(walletModalUser.balance_coin ?? walletModalUser.coin_balance ?? 0) + walletDelta} Coin`}</strong>
               </span>
             </div>
 
             <div>
-              <label className="block text-zinc-300 font-semibold mb-1">
+              <label htmlFor="admin-adminusers-2" className="block text-zinc-300 font-semibold mb-1">
                 Lý do điều chỉnh (bắt buộc):
               </label>
-              <textarea
+              <textarea id="admin-adminusers-2"
+                disabled={isAdjustingWallet || !!pendingWallet}
                 value={walletReason}
                 onChange={(e) => setWalletReason(e.target.value)}
                 placeholder="Nhập lý do điều chỉnh để lưu audit log..."
                 rows={2}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-zinc-100 focus:outline-none focus:border-amber-500"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-zinc-100 focus:outline-none focus:border-amber-500 disabled:opacity-60"
               />
             </div>
 
             {walletError && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-300">
+              <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-300">
                 {walletError}
               </div>
             )}
+
+            {pendingWallet && <p className="text-xs text-amber-700 dark:text-amber-300">Chưa xác nhận được kết quả. Thử lại sẽ kiểm tra cùng thao tác, không tạo yêu cầu mới.</p>}
 
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setWalletModalUser(null)}
+                disabled={isAdjustingWallet}
                 className="rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-700"
               >
                 Hủy bỏ
@@ -570,7 +629,7 @@ export const AdminUsers: React.FC = () => {
                 className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 {isAdjustingWallet && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Cập nhật số dư</span>
+                <span>{pendingWallet ? 'Thử lại cùng thao tác' : 'Cập nhật số dư'}</span>
               </button>
             </div>
           </div>
@@ -579,7 +638,7 @@ export const AdminUsers: React.FC = () => {
 
       {/* Toggle Status Dialog */}
       {statusModalUser && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(statusModalUser)}
           onClose={() => setStatusModalUser(null)}
           onConfirm={handleConfirmStatusChange}
@@ -593,7 +652,7 @@ export const AdminUsers: React.FC = () => {
 
       {/* Role Change Dialog */}
       {roleModalUser && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(roleModalUser)}
           onClose={() => setRoleModalUser(null)}
           onConfirm={handleConfirmRoleChange}

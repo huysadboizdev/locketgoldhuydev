@@ -1,3 +1,5 @@
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   RefreshCw,
@@ -26,7 +28,11 @@ export const AdminAuditLogs: React.FC = () => {
   // Detail / JSON Modal
   const [selectedLog, setSelectedLog] = useState<AdminAuditLog | null>(null);
 
+  const requests = useLatestAdminRequest(JSON.stringify([actionFilter, entityFilter, page, limit]));
+
   const loadLogs = useCallback(async () => {
+    const ticket = requests.begin({ silent: false });
+    if (!ticket) return;
     try {
       setIsLoading(true);
       setError(null);
@@ -36,6 +42,7 @@ export const AdminAuditLogs: React.FC = () => {
         page,
         limit,
       });
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setLogs(res.items);
         setTotal(res.pagination.total);
@@ -44,11 +51,15 @@ export const AdminAuditLogs: React.FC = () => {
         if (page > nextPages) setPage(nextPages);
       }
     } catch (err: any) {
+      if (!ticket.isCurrent()) return;
       setError(err.message || 'Không thể tải nhật ký thao tác.');
     } finally {
-      setIsLoading(false);
+      if (ticket.isCurrent()) setIsLoading(false);
+      ticket.finish();
     }
-  }, [actionFilter, entityFilter, page, limit]);
+  }, [actionFilter, entityFilter, page, limit, requests]);
+
+  useAdminRefresh(loadLogs);
 
   useEffect(() => {
     loadLogs();
@@ -73,13 +84,13 @@ export const AdminAuditLogs: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Filters Header */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+      <div className="admin-page-toolbar flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-zinc-400">Hành động:</span>
-            <input
+            <input aria-label="VD: wallet_adjust..."
               type="text"
               value={actionFilter}
               onChange={(e) => {
@@ -93,7 +104,7 @@ export const AdminAuditLogs: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-zinc-400">Thực thể:</span>
-            <select
+            <select aria-label="Tất cả thực thể"
               value={entityFilter}
               onChange={(e) => {
                 setEntityFilter(e.target.value);
@@ -112,7 +123,7 @@ export const AdminAuditLogs: React.FC = () => {
           </div>
         </div>
 
-        <button
+        <button aria-label="Làm mới"
           type="button"
           onClick={loadLogs}
           disabled={isLoading}
@@ -133,7 +144,7 @@ export const AdminAuditLogs: React.FC = () => {
       {/* Audit Logs Table */}
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400">
                 <th className="py-3 px-4 font-semibold">ID</th>
@@ -163,31 +174,31 @@ export const AdminAuditLogs: React.FC = () => {
               ) : (
                 logs.map((log) => (
                   <tr key={log.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-zinc-500">#{log.id}</td>
-                    <td className="py-3 px-4 text-zinc-400 whitespace-nowrap">
+                    <td data-label="ID" className="py-3 px-4 font-mono font-bold text-zinc-500">#{log.id}</td>
+                    <td data-label="Thời gian" className="py-3 px-4 text-zinc-400 whitespace-nowrap">
                       {formatDate(log.created_at)}
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label="Admin thực hiện" className="py-3 px-4">
                       <div className="font-bold text-white">
                         {log.admin_username || `Admin #${log.admin_user_id}`}
                       </div>
                       <div className="text-[10px] text-zinc-500">{log.admin_email}</div>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label="Hành động" data-admin-actions="true" className="py-3 px-4">
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border font-mono ${getActionBadge(log.action)}`}>
                         {log.action}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-semibold text-zinc-300 uppercase">
+                    <td data-label="Đối tượng" className="py-3 px-4 font-semibold text-zinc-300 uppercase">
                       {log.entity_type}
                     </td>
-                    <td className="py-3 px-4 font-mono text-zinc-400">
+                    <td data-label="Mã đối tượng" className="py-3 px-4 font-mono text-zinc-400">
                       {log.entity_id || '---'}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-zinc-500 truncate max-w-[150px]" title={`${log.ip_address} | ${log.user_agent}`}>
+                    <td data-label="IP / Thiết bị" className="py-3 px-4 font-mono text-[11px] text-zinc-500 truncate max-w-[150px]" title={`${log.ip_address} | ${log.user_agent}`}>
                       {log.ip_address || '---'}
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td data-label="Chi tiết" data-admin-actions="true" className="py-3 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => setSelectedLog(log)}
@@ -205,13 +216,13 @@ export const AdminAuditLogs: React.FC = () => {
         </div>
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
+        <div className="admin-pagination flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
           <div>
             Tổng cộng: <span className="font-bold text-zinc-200">{total}</span> nhật ký (Trang {page}/{pages || 1})
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
+            <button aria-label="Trang trước"
               type="button"
               disabled={page <= 1 || isLoading}
               onClick={() => setPage((p) => Math.max(p - 1, 1))}
@@ -220,7 +231,7 @@ export const AdminAuditLogs: React.FC = () => {
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="px-2 font-bold text-zinc-200">{page}</span>
-            <button
+            <button aria-label="Trang sau"
               type="button"
               disabled={page >= pages || isLoading}
               onClick={() => setPage((p) => Math.min(p + 1, pages))}

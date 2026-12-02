@@ -12,6 +12,7 @@ interface ConfirmDialogProps {
   cancelText?: string;
   isDanger?: boolean;
   isLoading?: boolean;
+  error?: string | null;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -24,10 +25,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   cancelText = 'Hủy bỏ',
   isDanger = true,
   isLoading = false,
+  error,
 }) => {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} maxWidth="md">
+    <Modal isOpen={isOpen} onClose={onClose} title={title} maxWidth="md" dismissible={!isLoading}>
       <div className="space-y-5">
+        {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">{error}</p>}
         <div className="flex items-start gap-4">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${

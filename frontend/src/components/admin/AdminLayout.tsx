@@ -1,17 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import '../../styles/admin.css';
 import { AdminSidebar, AdminTab } from './AdminSidebar';
+import { ModalPortal } from '../common/ModalPortal';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../context/ThemeContext';
-import {
-  Menu,
-  X,
-  LogOut,
-  User,
-  Globe,
-  RefreshCw,
-  Sun,
-  Moon,
-} from 'lucide-react';
+import { Menu, LogOut, User, RefreshCw, Sun, Moon } from 'lucide-react';
 
 interface AdminLayoutProps {
   activeTab: AdminTab;
@@ -26,158 +19,78 @@ interface AdminLayoutProps {
 }
 
 export const AdminLayout: React.FC<AdminLayoutProps> = ({
-  activeTab,
-  onSelectTab,
-  children,
-  title,
-  subtitle,
-  pendingPaymentsCount = 0,
-  queueCount = 0,
-  onRefresh,
-  isRefreshing = false,
+  activeTab, onSelectTab, children, title, subtitle,
+  pendingPaymentsCount = 0, queueCount = 0, onRefresh, isRefreshing = false,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!mobileOpen || !window.matchMedia) return;
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    const closeOnDesktop = () => { if (desktop.matches) setMobileOpen(false); };
+    closeOnDesktop();
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, [mobileOpen]);
+
+  const sidebarProps = { activeTab, onSelectTab, pendingPaymentsCount, queueCount };
+  const displayName = user?.display_name || user?.username || 'Quản trị viên';
+
   return (
-    <div className="admin-shell flex h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100 antialiased font-sans transition-colors duration-200">
-      {/* Desktop Sidebar */}
-      <div className="hidden lg:flex lg:flex-shrink-0">
-        <AdminSidebar
-          activeTab={activeTab}
-          onSelectTab={onSelectTab}
-          pendingPaymentsCount={pendingPaymentsCount}
-          queueCount={queueCount}
-        />
-      </div>
-
-      {/* Mobile Sidebar Overlay / Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="relative flex w-full max-w-xs flex-1 flex-col bg-zinc-950 shadow-2xl">
-            <div className="absolute top-3 right-3 z-10">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-xl p-2 text-zinc-400 hover:text-white hover:bg-zinc-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <AdminSidebar
-              activeTab={activeTab}
-              onSelectTab={onSelectTab}
-              pendingPaymentsCount={pendingPaymentsCount}
-              queueCount={queueCount}
-              onCloseMobile={() => setMobileOpen(false)}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Main Column */}
-      <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Top Header */}
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-900/60 px-4 sm:px-8 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden rounded-xl p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white"
-              aria-label="Mở menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
-                {title}
-              </h1>
-              {subtitle && (
-                <p className="hidden sm:block text-xs text-zinc-400">
-                  {subtitle}
-                </p>
-              )}
+    <div className="admin-shell admin-layout bg-zinc-950 text-zinc-100 antialiased font-sans">
+      <a href="#admin-main" className="admin-skip-link">Đến nội dung chính</a>
+      <div className="admin-desktop-sidebar"><AdminSidebar {...sidebarProps} /></div>
+      <ModalPortal isOpen={mobileOpen} onClose={() => setMobileOpen(false)}
+        ariaLabel="Điều hướng quản trị" overlayClassName="admin-shell admin-drawer-overlay"
+        backdropClassName="bg-zinc-950/60 backdrop-blur-sm" className="admin-drawer">
+        <AdminSidebar {...sidebarProps} onCloseMobile={() => setMobileOpen(false)} />
+      </ModalPortal>
+      <div className="admin-workspace">
+        <header className="admin-topbar border-b border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md">
+          <div className="admin-heading">
+            <button type="button" onClick={() => setMobileOpen(true)} className="admin-icon-button admin-menu-button"
+              aria-label="Mở menu" aria-expanded={mobileOpen} aria-haspopup="dialog"><Menu className="h-5 w-5" /></button>
+            <div className="min-w-0">
+              <p className="admin-eyebrow text-amber-400">KHÔNG GIAN QUẢN TRỊ</p>
+              <h1 className="admin-page-title text-white">{title}</h1>
+              {subtitle && <p className="admin-page-description text-zinc-400">{subtitle}</p>}
             </div>
           </div>
-
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            {/* Timezone Badge */}
-            <div className="hidden md:flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-[11px] font-medium text-zinc-400">
-              <Globe className="h-3.5 w-3.5 text-amber-500" />
-              <span>Asia/Bangkok (UTC+7)</span>
-            </div>
-
-            {/* Light / dark appearance */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
-              aria-label={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
-              aria-pressed={theme === 'light'}
-              className="rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-zinc-400 hover:border-amber-500/50 hover:text-amber-500 transition-colors"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
-            {/* Refresh Button */}
-            {onRefresh && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isRefreshing}
-                title="Làm mới dữ liệu"
-                className="rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-zinc-400 hover:border-zinc-700 hover:text-amber-400 transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
-              </button>
-            )}
-
-            {/* Admin Profile & Logout */}
-            <div className="flex items-center gap-2 pl-2 sm:pl-3 border-l border-zinc-800">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-bold text-xs">
-                  {user?.avatar_url ? (
-                    <img
-                      src={user.avatar_url}
-                      alt={user.display_name}
-                      className="h-full w-full rounded-xl object-cover"
-                    />
-                  ) : (
-                    <User className="h-4 w-4" />
-                  )}
-                </div>
-                <div className="hidden xl:block text-left leading-tight">
-                  <div className="text-xs font-bold text-zinc-200">
-                    {user?.display_name || user?.username}
-                  </div>
-                  <div className="text-[10px] text-amber-400 font-medium">
-                    Quản trị viên
-                  </div>
-                </div>
+          <div className="admin-header-tools">
+            <div className="admin-profile">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-400">
+                {user?.avatar_url ? <img src={user.avatar_url} alt="" className="h-full w-full rounded-xl object-cover" /> : <User className="h-4 w-4" />}
               </div>
-
-              <button
-                type="button"
-                onClick={() => logout()}
-                title="Đăng xuất"
-                className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-2 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400 transition-colors"
-              >
-                <LogOut className="h-4 w-4" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-zinc-200" title={displayName}>{displayName}</p>
+                <p className="text-[10px] text-zinc-500">Quản trị viên</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button type="button" onClick={toggleTheme}
+                title={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
+                aria-label={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
+                aria-pressed={theme === 'light'} className="admin-icon-button">
+                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
+              {onRefresh && <button type="button" onClick={onRefresh} disabled={isRefreshing}
+                title="Làm mới dữ liệu" aria-label="Làm mới dữ liệu" className="admin-icon-button">
+                <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
+              </button>}
+              <button type="button" onClick={() => logout()} title="Đăng xuất" aria-label="Đăng xuất"
+                className="admin-icon-button admin-logout-button"><LogOut className="h-4 w-4" /></button>
             </div>
           </div>
         </header>
-
-        {/* Tab Body */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-8 bg-zinc-950">
-          <div className="mx-auto max-w-7xl space-y-6">
-            {children}
-          </div>
+        <main ref={mainRef} id="admin-main" tabIndex={-1} className="admin-main bg-zinc-950">
+          <div className="admin-content">{children}</div>
         </main>
       </div>
     </div>

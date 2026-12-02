@@ -1,3 +1,5 @@
+import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
 import { MANUAL_LOCKET_NAME } from '../../utils/manualLocket';
 import {
@@ -101,7 +103,11 @@ export const AdminOrders: React.FC = () => {
   const [reconcileNote, setReconcileNote] = useState('');
   const [reconcileOutcome, setReconcileOutcome] = useState<'completed' | 'failed'>('completed');
 
+  const requests = useLatestAdminRequest(JSON.stringify([searchQuery, statusFilter, platformFilter, fulfillmentFilter, serviceFilter, page, limit]));
+
   const loadOrders = useCallback(async (silent = false) => {
+    const ticket = requests.begin({ silent: silent });
+    if (!ticket) return;
     try {
       if (!silent) {
         setIsLoading(true);
@@ -117,6 +123,7 @@ export const AdminOrders: React.FC = () => {
         page,
         limit,
       });
+      if (!ticket.isCurrent()) return;
       if (res.success) {
         setOrders(res.items);
         setTotal(res.pagination.total);
@@ -128,12 +135,16 @@ export const AdminOrders: React.FC = () => {
         }
       }
     } catch (err: unknown) {
+      if (!ticket.isCurrent()) return;
       const msg = err instanceof Error ? err.message : 'Không thể tải danh sách đơn kích hoạt.';
       if (!silent) setError(msg);
     } finally {
-      if (!silent) setIsLoading(false);
+      if (ticket.isCurrent() && !silent) setIsLoading(false);
+      ticket.finish();
     }
-  }, [searchQuery, statusFilter, platformFilter, fulfillmentFilter, serviceFilter, page, limit]);
+  }, [searchQuery, statusFilter, platformFilter, fulfillmentFilter, serviceFilter, page, limit, requests]);
+
+  useAdminRefresh(() => Promise.all([loadOrders(), loadProviderStatus()]));
 
   useEffect(() => {
     loadOrders();
@@ -164,7 +175,7 @@ export const AdminOrders: React.FC = () => {
     setProviderActionError(null);
     try {
       await retryAdminProviderJob(detailOrder.id);
-      await loadOrders(true);
+      await loadOrders();
     } catch (err: any) {
       setProviderActionError(err.message || 'Không thể thử lại job.');
     } finally {
@@ -183,7 +194,7 @@ export const AdminOrders: React.FC = () => {
     try {
       await reconcileAdminProviderJob(detailOrder.id, reconcileOutcome, reconcileNote.trim());
       setReconcileNote('');
-      await loadOrders(true);
+      await loadOrders();
     } catch (err: any) {
       setProviderActionError(err.message || 'Không thể ghi nhận đối soát.');
     } finally {
@@ -291,7 +302,7 @@ export const AdminOrders: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Manual Pending Alert Banner */}
       {manualPendingCount > 0 && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 backdrop-blur-md">
@@ -345,11 +356,11 @@ export const AdminOrders: React.FC = () => {
       )}
 
       {/* Search and Filters */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
-        <form onSubmit={handleSearchSubmit} className="flex-1 flex items-center gap-2">
+      <div className="admin-page-toolbar flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+        <form onSubmit={handleSearchSubmit} className="admin-search-form flex-1 flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-            <input
+            <input aria-label="Tìm theo Locket Username, Zalo hoặc Client ID..."
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -365,9 +376,9 @@ export const AdminOrders: React.FC = () => {
           </button>
         </form>
 
-        <div className="flex items-center gap-2.5 shrink-0 overflow-x-auto">
+        <div className="admin-filter-row flex items-center gap-2.5 shrink-0 overflow-x-auto">
           {/* Status Filter */}
-          <select
+          <select aria-label="Tất cả trạng thái"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -394,7 +405,7 @@ export const AdminOrders: React.FC = () => {
             <option value="manual_locket">{MANUAL_LOCKET_NAME}</option>
             <option value="spotify">Spotify Premium</option>
           </select>
-          <select
+          <select aria-label="Tất cả hình thức"
             value={fulfillmentFilter}
             onChange={(e) => {
               setFulfillmentFilter(e.target.value);
@@ -409,7 +420,7 @@ export const AdminOrders: React.FC = () => {
           </select>
 
           {/* Platform Filter */}
-          <select
+          <select aria-label="Tất cả nền tảng"
             value={platformFilter}
             onChange={(e) => {
               setPlatformFilter(e.target.value);
@@ -444,7 +455,7 @@ export const AdminOrders: React.FC = () => {
       {/* Orders Table */}
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400">
                 <th className="py-3.5 px-4 font-semibold">Mã Đơn</th>
@@ -475,11 +486,11 @@ export const AdminOrders: React.FC = () => {
               ) : (
                 orders.map((ord) => (
                   <tr key={ord.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-bold text-zinc-300">#{ord.id}</td>
-                    <td className="py-3.5 px-4 font-medium text-zinc-200">
+                    <td data-label="Mã Đơn" className="py-3.5 px-4 font-mono font-bold text-zinc-300">#{ord.id}</td>
+                    <td data-label="Tài Khoản KH" className="py-3.5 px-4 font-medium text-zinc-200">
                       {ord.user_username || ord.user_email || `User #${ord.user_id}`}
                     </td>
-                    <td className="py-3.5 px-4 text-[11px]">
+                    <td data-label="Đích xử lý / Liên hệ" className="py-3.5 px-4 text-[11px]">
                       {ord.fulfillment_mode_snapshot === 'manual_contact' ? (
                         <div className="space-y-1">
                           {ord.activation_provider_snapshot === 'manual_locket' && <span className="block font-mono font-bold text-amber-300">@{ord.locket_username}</span>}
@@ -506,11 +517,11 @@ export const AdminOrders: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-200">
+                    <td data-label="Gói Dịch Vụ" className="py-3.5 px-4 text-zinc-200">
                       <div className="font-semibold">{ord.plan_name_snapshot}</div>
                       <div className="text-[10px] text-zinc-500">{ord.duration_days_snapshot} ngày</div>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="Hình thức" className="py-3.5 px-4">
                       {ord.fulfillment_mode_snapshot === 'manual_contact' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                           {ord.activation_provider_snapshot === 'manual_locket' ? 'Photobooth · DNS thủ công' : 'Admin xử lý'}
@@ -525,7 +536,7 @@ export const AdminOrders: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="Thanh toán" className="py-3.5 px-4">
                       <div className="font-semibold text-zinc-200">
                         {ord.payment_method === 'coin'
                           ? `${ord.price_coin_snapshot} Coin`
@@ -533,7 +544,7 @@ export const AdminOrders: React.FC = () => {
                       </div>
                       <div className="text-[10px] text-zinc-500 uppercase">{ord.payment_method}</div>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td data-label="Trạng thái" className="py-3.5 px-4">
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(ord.status)}`}>
                         {ord.status}
                       </span>
@@ -543,10 +554,10 @@ export const AdminOrders: React.FC = () => {
                         </div>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
+                    <td data-label="Thời gian tạo" className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
                       {formatDate(ord.created_at)}
                     </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                    <td data-label="Thao tác" data-admin-actions="true" className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
@@ -617,13 +628,13 @@ export const AdminOrders: React.FC = () => {
         </div>
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
+        <div className="admin-pagination flex items-center justify-between border-t border-zinc-800 px-4 py-3 bg-zinc-950/40 text-xs text-zinc-400">
           <div>
             Tổng cộng: <span className="font-bold text-zinc-200">{total}</span> đơn (Trang {page}/{pages || 1})
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
+            <button aria-label="Trang trước"
               type="button"
               disabled={page <= 1 || isLoading}
               onClick={() => setPage((p) => Math.max(p - 1, 1))}
@@ -632,7 +643,7 @@ export const AdminOrders: React.FC = () => {
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="px-2 font-bold text-zinc-200">{page}</span>
-            <button
+            <button aria-label="Trang sau"
               type="button"
               disabled={page >= pages || isLoading}
               onClick={() => setPage((p) => Math.min(p + 1, pages))}
@@ -650,12 +661,13 @@ export const AdminOrders: React.FC = () => {
           isOpen
           onClose={() => setDetailOrder(null)}
           ariaLabelledBy="admin-order-detail-title"
-          className="max-w-xl !rounded-3xl !border !border-zinc-800 !bg-zinc-900 !text-zinc-100"
+          overlayClassName="admin-shell admin-modal-overlay"
+          className="admin-order-dialog max-w-xl !rounded-3xl border border-zinc-800 bg-zinc-900 text-zinc-100"
           backdropClassName="bg-black/70 backdrop-blur-sm"
         >
           <div className="space-y-5 p-5 sm:p-6">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <h4 id="admin-order-detail-title" className="text-base font-bold text-white">
                   Chi tiết đơn #{detailOrder.id}
                 </h4>
@@ -666,7 +678,8 @@ export const AdminOrders: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDetailOrder(null)}
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800"
+                aria-label="Đóng"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -807,7 +820,7 @@ export const AdminOrders: React.FC = () => {
                 <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950 p-3">
                   <span className="font-semibold text-zinc-300">Kết luận đối soát</span>
                   <div className="flex flex-wrap gap-2">
-                    <select
+                    <select aria-label="Thành công"
                       value={reconcileOutcome}
                       onChange={(e) => setReconcileOutcome(e.target.value as 'completed' | 'failed')}
                       className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-zinc-200"
@@ -815,7 +828,7 @@ export const AdminOrders: React.FC = () => {
                       <option value="completed">Thành công</option>
                       <option value="failed">Thất bại</option>
                     </select>
-                    <input
+                    <input aria-label="Ghi chú đối soát (tối thiểu 5 ký tự)"
                       value={reconcileNote}
                       onChange={(e) => setReconcileNote(e.target.value)}
                       placeholder="Ghi chú đối soát (tối thiểu 5 ký tự)"
@@ -898,11 +911,12 @@ export const AdminOrders: React.FC = () => {
           onClose={closeActionModal}
           dismissible={!isSubmittingAction}
           ariaLabelledBy="admin-order-action-title"
-          className="max-w-md !rounded-3xl !border !border-zinc-800 !bg-zinc-900 !text-zinc-100"
+          overlayClassName="admin-shell admin-modal-overlay"
+          className="admin-order-dialog max-w-md !rounded-3xl border border-zinc-800 bg-zinc-900 text-zinc-100"
           backdropClassName="bg-black/75 backdrop-blur-sm"
         >
           <div className="space-y-4 p-5 sm:p-6">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-800 pb-3">
               <h4 id="admin-order-action-title" className="text-base font-bold text-white">
                 {actionType === 'start' && `Nhận xử lý đơn #${targetOrder.id}`}
                 {actionType === 'complete' && `Hoàn tất đơn #${targetOrder.id}`}
@@ -913,7 +927,8 @@ export const AdminOrders: React.FC = () => {
                 type="button"
                 onClick={closeActionModal}
                 disabled={isSubmittingAction}
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-400 hover:text-white disabled:opacity-50"
+                aria-label="Đóng"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:text-white disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -933,8 +948,8 @@ export const AdminOrders: React.FC = () => {
                   Xác nhận chuyển đơn sang trạng thái <strong className="text-blue-400">Đang kích hoạt (Processing)</strong>?
                 </p>
                 <div>
-                  <label className="block text-zinc-400 mb-1">Ghi chú quản trị viên (tùy chọn):</label>
-                  <input
+                  <label htmlFor="admin-adminorders-1" className="block text-zinc-400 mb-1">Ghi chú quản trị viên (tùy chọn):</label>
+                  <input id="admin-adminorders-1"
                     type="text"
                     value={actionNote}
                     onChange={(e) => setActionNote(e.target.value)}
@@ -953,8 +968,8 @@ export const AdminOrders: React.FC = () => {
                   Xác nhận đơn hàng đã được kích hoạt thành công và chuyển sang <strong className="text-emerald-400">Hoàn thành (Completed)</strong>?
                 </p>
                 <div>
-                  <label className="block text-zinc-400 mb-1">Ghi chú quản trị viên (tùy chọn):</label>
-                  <input
+                  <label htmlFor="admin-adminorders-2" className="block text-zinc-400 mb-1">Ghi chú quản trị viên (tùy chọn):</label>
+                  <input id="admin-adminorders-2"
                     type="text"
                     value={actionNote}
                     onChange={(e) => setActionNote(e.target.value)}
@@ -972,8 +987,8 @@ export const AdminOrders: React.FC = () => {
                   ⚠️ Đơn hàng sẽ được chuyển sang trạng thái <strong>Đã hủy (Cancelled)</strong>. Vui lòng nhập lý do hủy đơn.
                 </p>
                 <div>
-                  <label className="block text-zinc-400 mb-1">Lý do hủy đơn * (tối thiểu 5 ký tự):</label>
-                  <textarea
+                  <label htmlFor="admin-adminorders-3" className="block text-zinc-400 mb-1">Lý do hủy đơn * (tối thiểu 5 ký tự):</label>
+                  <textarea id="admin-adminorders-3"
                     rows={3}
                     value={actionReason}
                     onChange={(e) => setActionReason(e.target.value)}
@@ -1018,8 +1033,8 @@ export const AdminOrders: React.FC = () => {
                     </label>
 
                     <div>
-                      <label className="block text-zinc-400 mb-1">Mã tham chiếu ngân hàng / FT *:</label>
-                      <input
+                      <label htmlFor="admin-adminorders-4" className="block text-zinc-400 mb-1">Mã tham chiếu ngân hàng / FT *:</label>
+                      <input id="admin-adminorders-4"
                         type="text"
                         value={refundRef}
                         onChange={(e) => setRefundRef(e.target.value)}
@@ -1031,8 +1046,8 @@ export const AdminOrders: React.FC = () => {
                 )}
 
                 <div>
-                  <label className="block text-zinc-400 mb-1">Lý do hoàn tiền * (tối thiểu 5 ký tự):</label>
-                  <textarea
+                  <label htmlFor="admin-adminorders-5" className="block text-zinc-400 mb-1">Lý do hoàn tiền * (tối thiểu 5 ký tự):</label>
+                  <textarea id="admin-adminorders-5"
                     rows={2}
                     value={actionReason}
                     onChange={(e) => setActionReason(e.target.value)}

@@ -29,6 +29,19 @@ D:\toolvip\locketgold\Locket_Gold_Huy_Dev\
 
 ## 🚀 Hướng Dẫn Khởi Chạy Local
 
+### Chuẩn bị môi trường làm việc lần đầu
+
+Mở PowerShell tại thư mục gốc dự án và cài các thư viện backend và frontend:
+
+```powershell
+python -m venv .venv  # bỏ qua nếu đã có .venv
+& .\.venv\Scripts\python.exe -m ensurepip --upgrade
+& .\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
+npm.cmd install --prefix .\frontend  # bỏ qua nếu frontend\node_modules đã có
+```
+
+Script `start_dev.ps1` tự chọn Python trong `.venv` khi các thư viện backend đã được cài.
+
 ### 1. Cách chạy đồng thời cả Backend & Frontend (Khuyên dùng)
 
 Mở PowerShell tại thư mục gốc dự án:

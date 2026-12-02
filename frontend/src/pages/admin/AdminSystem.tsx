@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AnnouncementDialog } from '../../components/common/AnnouncementDialog';
 import {
   Users,
@@ -83,7 +84,9 @@ export const AdminSystem: React.FC = () => {
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   // Popup Management state (12-field contract)
-  const [popupForm, setPopupForm] = useState({
+  const popupDraft = useRef({ dirty: false, revision: 0 });
+  const [popupLoaded, setPopupLoaded] = useState(false);
+  const [popupForm, setPopupFormState] = useState({
     enabled: false,
     version: 1,
     title: '',
@@ -98,6 +101,10 @@ export const AdminSystem: React.FC = () => {
     start_at: '',
     end_at: '',
   });
+  const setPopupForm: typeof setPopupFormState = value => {
+    popupDraft.current = { dirty: true, revision: popupDraft.current.revision + 1 };
+    setPopupFormState(value);
+  };
   const [isSavingPopup, setIsSavingPopup] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
@@ -120,7 +127,12 @@ export const AdminSystem: React.FC = () => {
   const [isDeletingMc, setIsDeletingMc] = useState(false);
 
   // Site Settings state (Maintenance Mode & General)
-  const [settings, setSettings] = useState<any>(null);
+  const settingsDraft = useRef({ dirty: false, revision: 0 });
+  const [settings, setSettingsState] = useState<any>(null);
+  const setSettings: typeof setSettingsState = value => {
+    settingsDraft.current = { dirty: true, revision: settingsDraft.current.revision + 1 };
+    setSettingsState(value);
+  };
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -137,9 +149,9 @@ export const AdminSystem: React.FC = () => {
         }
       } else if (activeSubtab === 'popup') {
         const res = await fetchAdminPopup();
-        if (res.success && res.popup) {
+        if (res.success && res.popup && !popupDraft.current.dirty) {
           const p = res.popup;
-          setPopupForm({
+          setPopupFormState({
             enabled: Boolean(p.enabled),
             version: Number(p.version) || 1,
             title: p.title || '',
@@ -154,6 +166,7 @@ export const AdminSystem: React.FC = () => {
             start_at: p.start_at ? p.start_at.slice(0, 16) : '',
             end_at: p.end_at ? p.end_at.slice(0, 16) : '',
           });
+          setPopupLoaded(true);
         }
       } else if (activeSubtab === 'proxies') {
         const res = await fetchAdminProxies();
@@ -167,14 +180,16 @@ export const AdminSystem: React.FC = () => {
         }
       } else if (activeSubtab === 'settings') {
         const res = await fetchAdminSettings();
-        if (res.success) {
-          setSettings(res.settings || {});
+        if (res.success && !settingsDraft.current.dirty) {
+          setSettingsState(res.settings || {});
         }
       }
     } catch (err: any) {
       setError(err.message || 'Lỗi khi tải dữ liệu cấu hình hệ thống.');
     }
   }, [activeSubtab]);
+
+  useAdminRefresh(loadData);
 
   useEffect(() => {
     loadData();
@@ -279,8 +294,10 @@ export const AdminSystem: React.FC = () => {
         end_at: popupForm.end_at ? new Date(popupForm.end_at).toISOString() : null,
       };
 
+      const savedRevision = popupDraft.current.revision;
       const res = await updateAdminPopup(payload);
       if (res.success) {
+        if (popupDraft.current.revision === savedRevision) popupDraft.current.dirty = false;
         setNotice('Đã lưu và cập nhật cấu hình Popup thành công!');
         setTimeout(() => setNotice(null), 3500);
       }
@@ -365,7 +382,9 @@ export const AdminSystem: React.FC = () => {
     try {
       setIsSavingSettings(true);
       setError(null);
+      const savedRevision = settingsDraft.current.revision;
       await updateAdminSettings(settings);
+      if (settingsDraft.current.revision === savedRevision) settingsDraft.current.dirty = false;
       setNotice('Đã lưu cấu hình hệ thống thành công!');
       setTimeout(() => setNotice(null), 3000);
     } catch (err: any) {
@@ -376,9 +395,9 @@ export const AdminSystem: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Subtab Segmented Control */}
-      <div className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-900/80 p-2 backdrop-blur-md">
+      <div className="admin-subtabs flex items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-2 backdrop-blur-md" role="group" aria-label="Cấu hình hệ thống">
         {[
           { id: 'accounts', label: 'Account Pool & Rotator', icon: Users },
           { id: 'popup', label: 'Popup Thông Báo', icon: Bell },
@@ -393,6 +412,7 @@ export const AdminSystem: React.FC = () => {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={isActive}
               onClick={() => setActiveSubtab(tab.id as any)}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all whitespace-nowrap ${
                 isActive
@@ -430,7 +450,7 @@ export const AdminSystem: React.FC = () => {
               <span>Thêm Tài Khoản Vào Pool Xoay Vòng</span>
             </h3>
             <form onSubmit={handleAddAccount} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
+              <input aria-label="Email tài khoản Locket"
                 type="email"
                 value={newAccUsername}
                 onChange={(e) => setNewAccUsername(e.target.value)}
@@ -438,7 +458,7 @@ export const AdminSystem: React.FC = () => {
                 required
                 className="rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
               />
-              <input
+              <input aria-label="Mật khẩu"
                 type="password"
                 value={newAccPassword}
                 onChange={(e) => setNewAccPassword(e.target.value)}
@@ -502,7 +522,7 @@ export const AdminSystem: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setDeleteAccountTarget(acc)}
+                        onClick={() => { setError(null); setDeleteAccountTarget(acc); }}
                         className="rounded-lg p-2 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400 transition-colors"
                         title="Xóa tài khoản khỏi pool"
                       >
@@ -525,7 +545,13 @@ export const AdminSystem: React.FC = () => {
       )}
 
       {/* SUBTAB 2: POPUP ANNOUNCEMENT NOTICE (FULL 12 FIELDS & LIVE PREVIEW) */}
-      {activeSubtab === 'popup' && (
+      {((activeSubtab === 'popup' && !popupLoaded) || (activeSubtab === 'settings' && settings === null)) && (
+        <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 text-sm text-zinc-400">
+          {error ? <><p>Chưa tải được cấu hình. Vui lòng thử lại trước khi chỉnh sửa.</p><button type="button" onClick={() => void loadData()} className="mt-3 rounded-xl border border-zinc-700 px-4 py-2">Thử tải lại</button></>
+            : <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Đang tải cấu hình…</p>}
+        </div>
+      )}
+      {activeSubtab === 'popup' && popupLoaded && (
         <form onSubmit={handleSavePopup} className="space-y-6">
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 sm:p-6 shadow-lg backdrop-blur-md space-y-6">
             {/* Header with Title & Live Preview Button */}
@@ -601,10 +627,10 @@ export const AdminSystem: React.FC = () => {
 
             {/* Field 3: Title */}
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+              <label htmlFor="admin-adminsystem-1" className="block text-xs font-bold text-zinc-300 mb-1.5">
                 Tiêu đề Popup <span className="text-rose-400">*</span>
               </label>
-              <input
+              <input id="admin-adminsystem-1"
                 type="text"
                 value={popupForm.title}
                 onChange={(e) => setPopupForm({ ...popupForm, title: e.target.value })}
@@ -616,10 +642,10 @@ export const AdminSystem: React.FC = () => {
 
             {/* Field 4: Message Content */}
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+              <label htmlFor="admin-adminsystem-2" className="block text-xs font-bold text-zinc-300 mb-1.5">
                 Nội dung thông báo (Hỗ trợ xuống dòng) <span className="text-rose-400">*</span>
               </label>
-              <textarea
+              <textarea id="admin-adminsystem-2"
                 value={popupForm.message}
                 onChange={(e) => setPopupForm({ ...popupForm, message: e.target.value })}
                 rows={4}
@@ -660,10 +686,10 @@ export const AdminSystem: React.FC = () => {
             {/* Field 6 & Field 7: Button Text & Button URL */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <label htmlFor="admin-adminsystem-3" className="block text-xs font-bold text-zinc-300 mb-1.5">
                   Chữ trên nút hành động (Call To Action)
                 </label>
-                <input
+                <input id="admin-adminsystem-3"
                   type="text"
                   value={popupForm.button_text}
                   onChange={(e) => setPopupForm({ ...popupForm, button_text: e.target.value })}
@@ -673,10 +699,10 @@ export const AdminSystem: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <label htmlFor="admin-adminsystem-4" className="block text-xs font-bold text-zinc-300 mb-1.5">
                   Đường dẫn nút bấm (Chỉ chấp nhận "/" hoặc "https://")
                 </label>
-                <input
+                <input id="admin-adminsystem-4"
                   type="text"
                   value={popupForm.button_url}
                   onChange={(e) => setPopupForm({ ...popupForm, button_url: e.target.value })}
@@ -689,10 +715,10 @@ export const AdminSystem: React.FC = () => {
             {/* Field 8, 9, 10: Dismissible, Audience & Display Mode */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <label htmlFor="admin-adminsystem-5" className="block text-xs font-bold text-zinc-300 mb-1.5">
                   Đối tượng xem (Audience)
                 </label>
-                <select
+                <select id="admin-adminsystem-5"
                   value={popupForm.audience}
                   onChange={(e) => setPopupForm({ ...popupForm, audience: e.target.value as PopupAudience })}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
@@ -704,10 +730,10 @@ export const AdminSystem: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <label htmlFor="admin-adminsystem-6" className="block text-xs font-bold text-zinc-300 mb-1.5">
                   Tần suất xuất hiện (Display Mode)
                 </label>
-                <select
+                <select id="admin-adminsystem-6"
                   value={popupForm.display_mode}
                   onChange={(e) => setPopupForm({ ...popupForm, display_mode: e.target.value as PopupDisplayMode })}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
@@ -738,10 +764,10 @@ export const AdminSystem: React.FC = () => {
 
             {/* Field 11: Target Routes */}
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+              <label htmlFor="admin-adminsystem-7" className="block text-xs font-bold text-zinc-300 mb-1.5">
                 Các đường dẫn áp dụng (Phân cách bằng dấu phẩy)
               </label>
-              <input
+              <input id="admin-adminsystem-7"
                 type="text"
                 value={popupForm.routes}
                 onChange={(e) => setPopupForm({ ...popupForm, routes: e.target.value })}
@@ -756,10 +782,10 @@ export const AdminSystem: React.FC = () => {
             {/* Field 12: Schedule Window (Start at / End at) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <label htmlFor="admin-adminsystem-8" className="block text-xs font-bold text-zinc-300 mb-1.5">
                   Thời gian bắt đầu hiển thị (Tùy chọn)
                 </label>
-                <input
+                <input id="admin-adminsystem-8"
                   type="datetime-local"
                   value={popupForm.start_at}
                   onChange={(e) => setPopupForm({ ...popupForm, start_at: e.target.value })}
@@ -768,10 +794,10 @@ export const AdminSystem: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <label htmlFor="admin-adminsystem-9" className="block text-xs font-bold text-zinc-300 mb-1.5">
                   Thời gian kết thúc hiển thị (Tùy chọn)
                 </label>
-                <input
+                <input id="admin-adminsystem-9"
                   type="datetime-local"
                   value={popupForm.end_at}
                   onChange={(e) => setPopupForm({ ...popupForm, end_at: e.target.value })}
@@ -813,7 +839,7 @@ export const AdminSystem: React.FC = () => {
               <span>Thêm Máy Chủ Proxy Mới</span>
             </h3>
             <form onSubmit={handleAddProxy} className="flex flex-col sm:flex-row gap-3">
-              <input
+              <input aria-label="http://username:password@ip:port hoặc socks5://..."
                 type="text"
                 value={newProxyUrl}
                 onChange={(e) => setNewProxyUrl(e.target.value)}
@@ -847,7 +873,7 @@ export const AdminSystem: React.FC = () => {
                     <span className="font-mono text-zinc-300">{p.url || p}</span>
                     <button
                       type="button"
-                      onClick={() => setDeleteProxyTarget(p)}
+                      onClick={() => { setError(null); setDeleteProxyTarget(p); }}
                       className="rounded-lg p-2 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400 transition-colors"
                       title="Xóa proxy"
                     >
@@ -904,6 +930,7 @@ export const AdminSystem: React.FC = () => {
               <input
                 type="file"
                 accept=".mobileconfig"
+                aria-label="Tệp cấu hình Mobileconfig"
                 onChange={(e) => setMcFile(e.target.files?.[0] || null)}
                 className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-800 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-zinc-200 hover:file:bg-zinc-700"
               />
@@ -925,7 +952,7 @@ export const AdminSystem: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => setIsConfirmingDeleteMc(true)}
+              onClick={() => { setError(null); setIsConfirmingDeleteMc(true); }}
               className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/20"
             >
               Xóa tệp
@@ -935,7 +962,7 @@ export const AdminSystem: React.FC = () => {
       )}
 
       {/* SUBTAB 6: MAINTENANCE & SYSTEM SETTINGS */}
-      {activeSubtab === 'settings' && (
+      {activeSubtab === 'settings' && settings !== null && (
         <form onSubmit={handleSaveSettings} className="space-y-6">
           {/* Maintenance Card */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 shadow-lg backdrop-blur-md space-y-4">
@@ -977,10 +1004,10 @@ export const AdminSystem: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1">
+              <label htmlFor="admin-adminsystem-10" className="block text-xs font-semibold text-zinc-400 mb-1">
                 Thông báo bảo trì hiển thị cho người dùng:
               </label>
-              <textarea
+              <textarea id="admin-adminsystem-10"
                 value={settings?.maintenance?.message || ''}
                 onChange={(e) =>
                   setSettings({
@@ -1008,7 +1035,7 @@ export const AdminSystem: React.FC = () => {
 
       {/* Confirm Delete Mobileconfig Dialog */}
       {isConfirmingDeleteMc && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={isConfirmingDeleteMc}
           onClose={() => setIsConfirmingDeleteMc(false)}
           onConfirm={handleConfirmDeleteMobileconfig}
@@ -1022,7 +1049,7 @@ export const AdminSystem: React.FC = () => {
 
       {/* Confirm Delete Account Dialog */}
       {deleteAccountTarget && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(deleteAccountTarget)}
           onClose={() => setDeleteAccountTarget(null)}
           onConfirm={handleConfirmDeleteAccount}
@@ -1036,7 +1063,7 @@ export const AdminSystem: React.FC = () => {
 
       {/* Confirm Delete Proxy Dialog */}
       {deleteProxyTarget && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(deleteProxyTarget)}
           onClose={() => setDeleteProxyTarget(null)}
           onConfirm={handleConfirmDeleteProxy}

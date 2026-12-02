@@ -1799,7 +1799,7 @@ def create_plan_payment():
 def get_payment_status(payment_code):
     """Check status of a payment order."""
     pay = db.get_payment_order_by_code(payment_code)
-    if pay and pay.get("service_type") == "spotify":
+    if pay and pay.get("service_type") in ("spotify", "netflix"):
         return jsonify(success=False, error="wrong_service"), 400
     if not pay:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy giao dịch."}), 404
@@ -1865,7 +1865,7 @@ def cancel_payment(payment_code):
         }), 403
 
     pay = db.get_payment_order_by_code(payment_code)
-    if pay and pay.get("service_type") == "spotify":
+    if pay and pay.get("service_type") in ("spotify", "netflix"):
         return jsonify(success=False, error="wrong_service"), 400
     if not pay:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy giao dịch."}), 404
@@ -1901,7 +1901,7 @@ def renew_payment(payment_code):
         return jsonify({"success": False, "error": "rate_limited", "msg": "Bạn đang thao tác quá nhanh. Vui lòng thử lại sau 1 phút."}), 429
 
     pay = db.get_payment_order_by_code(payment_code)
-    if pay and pay.get("service_type") == "spotify":
+    if pay and pay.get("service_type") in ("spotify", "netflix"):
         return jsonify(success=False, error="wrong_service"), 400
     if not pay:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy giao dịch."}), 404

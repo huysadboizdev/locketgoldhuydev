@@ -1,3 +1,4 @@
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
 import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
 import {
@@ -102,6 +103,8 @@ export const AdminPlans: React.FC = () => {
       setIsLoading(false);
     }
   }, []);
+
+  useAdminRefresh(loadPlans);
 
   useEffect(() => {
     loadPlans();
@@ -255,9 +258,9 @@ export const AdminPlans: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Action Header */}
-      <div className="flex items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+      <div className="admin-page-toolbar flex items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
         <div>
           <h2 className="text-base font-bold text-white flex items-center gap-2">
             <Layers className="h-5 w-5 text-amber-500" />
@@ -297,7 +300,7 @@ export const AdminPlans: React.FC = () => {
       )}
 
       {/* Plans Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="admin-card-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {isLoading ? (
           <div className="col-span-full py-12 text-center text-zinc-500">
             <Loader2 className="h-6 w-6 animate-spin text-amber-500 mx-auto mb-2" />
@@ -403,7 +406,7 @@ export const AdminPlans: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDeletingPlan(p)}
+                  onClick={() => { setError(null); setDeletingPlan(p); }}
                   className="rounded-xl border border-zinc-800 bg-zinc-950 p-2 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400 transition-colors"
                   title="Xóa gói"
                 >
@@ -425,6 +428,7 @@ export const AdminPlans: React.FC = () => {
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           title={editingPlan ? `Chỉnh Sửa Gói: ${editingPlan.name}` : 'Tạo Gói Dịch Vụ Mới'}
+          dismissible={!isSaving}
           maxWidth="lg"
         >
           <form onSubmit={handleSavePlan} className="space-y-4 text-xs">
@@ -731,6 +735,7 @@ export const AdminPlans: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
+                disabled={isSaving}
                 className="rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-xs font-semibold text-zinc-300 hover:bg-zinc-700"
               >
                 Hủy bỏ
@@ -750,7 +755,7 @@ export const AdminPlans: React.FC = () => {
 
       {/* Delete Confirmation Dialog */}
       {deletingPlan && (
-        <ConfirmDialog
+        <ConfirmDialog error={error}
           isOpen={Boolean(deletingPlan)}
           onClose={() => setDeletingPlan(null)}
           onConfirm={handleDeleteConfirm}

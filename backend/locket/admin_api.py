@@ -197,6 +197,138 @@ def _redact_proxy(url):
         return url
 
 
+# ---- Netflix key shop ----------------------------------------------------
+
+@admin_api_bp.route("/netflix/status", methods=["GET"])
+@admin_token_required
+def netflix_status():
+    from .netflix.service import admin_status
+    from .netflix import notification_outbox, storage
+    conn = db.get_conn()
+    jobs = {row["status"]: row["count"] for row in conn.execute(
+        "SELECT status,COUNT(*) AS count FROM netflix_provider_jobs GROUP BY status").fetchall()}
+    return jsonify(success=True, status=admin_status(), products=storage.list_products(), jobs=jobs,
+                   notifications=notification_outbox.summary())
+
+
+@admin_api_bp.route("/netflix/catalog/sync", methods=["POST"])
+@admin_token_required
+def netflix_catalog_sync():
+    from .netflix import client, storage
+    try:
+        products = storage.sync_catalog(client.NetflixClient().products())
+    except client.ProviderError as exc:
+        if exc.http_status in (401, 403, 503) or exc.code in ("NOT_PARTNER", "SERVICE_DISABLED"):
+            storage.set_provider_paused(True, exc.code if exc.code != "PROVIDER_ERROR" else "PROVIDER_AUTH_ERROR")
+        current_app.logger.warning("Netflix catalog sync failed (%s)", exc.code)
+        return jsonify(success=False, error=exc.code), 503
+    _audit("netflix.catalog.sync", "netflix_catalog", after={"products": len(products)})
+    return jsonify(success=True, products=products)
+
+
+@admin_api_bp.route("/netflix/provider/resume", methods=["POST"])
+@admin_token_required
+def netflix_provider_resume():
+    from .netflix import service, storage
+    if (not service.client.credentials_configured() or not service.flag("NETFLIX_ENABLED")
+            or not service.flag("NETFLIX_WORKER_ENABLED")):
+        return jsonify(success=False, error="credentials_missing"), 503
+    try:
+        service.fernet()
+    except service.ShopError:
+        return jsonify(success=False, error="encryption_not_configured"), 503
+    storage.set_provider_paused(False)
+    _audit("netflix.provider.resume", "netflix_provider", after={"paused": False})
+    return jsonify(success=True, status=service.admin_status())
+
+
+@admin_api_bp.route("/netflix/products/<plan_code>", methods=["PUT"])
+@admin_token_required
+def netflix_product_update(plan_code):
+    from .netflix import storage
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(success=False, error="invalid_payload"), 400
+    try:
+        before = storage.get_product(plan_code)
+        product = storage.set_product(plan_code, display_name=body.get("display_name"),
+            retail_price_vnd=body.get("retail_price_vnd"), is_enabled=body.get("is_enabled"))
+    except ValueError as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    _audit("netflix.product.update", "netflix_product", plan_code, before=before,
+           after={"display_name": product["display_name"], "retail_price_vnd": product["retail_price_vnd"], "is_enabled": product["is_enabled"]})
+    return jsonify(success=True, product=product)
+
+
+@admin_api_bp.route("/netflix/orders", methods=["GET"])
+@admin_token_required
+def netflix_orders_list():
+    from .netflix import storage
+    limit, offset = _parse_pagination(30)
+    result = storage.list_orders(status=request.args.get("status"), limit=limit, offset=offset)
+    items = []
+    for order in result["items"]:
+        job = storage.get_job_for_order(order["id"])
+        safe = {key: order.get(key) for key in ("id","order_code","user_id","username","email","plan_code",
+            "plan_name_snapshot","amount_vnd","coin_amount","payment_method","payment_order_id","settled_payment_order_id","status",
+            "provider_request_id","provider_trans_id","error_code","error_message","created_at","updated_at","completed_at")}
+        safe["provider_job"] = {key: job.get(key) for key in ("status","attempt_count","next_attempt_at","last_error_code","last_error_message")} if job else None
+        safe["payment_review"] = storage.payment_review(order)
+        items.append(safe)
+    return jsonify(make_list_envelope(items, result["total"], limit, offset))
+
+
+@admin_api_bp.route("/netflix/orders/<int:order_id>/retry", methods=["POST"])
+@admin_token_required
+def netflix_order_retry(order_id):
+    from .netflix import storage
+    before = storage.get_order(order_id)
+    result = storage.retry_order(order_id)
+    if not result:
+        return jsonify(success=False, error="order_not_retryable"), 409
+    _audit("netflix.order.retry", "netflix_order", order_id,
+           before={"status": before["status"] if before else None}, after={"status": result["status"]})
+    return jsonify(success=True, order=result)
+
+
+@admin_api_bp.route("/netflix/orders/<int:order_id>/reconcile", methods=["POST"])
+@admin_token_required
+def netflix_order_reconcile(order_id):
+    from .netflix import client, service, storage
+    order = storage.get_order(order_id)
+    if not order:
+        return jsonify(success=False, error="not_found"), 404
+    try:
+        provider_order = client.NetflixClient().get_order(order["provider_request_id"], order["plan_code"])
+        if provider_order:
+            saved = storage.reconcile_complete(order_id, provider_order, service.encrypt_key(provider_order["keys"][0]))
+            _audit("netflix.order.reconcile.success", "netflix_order", order_id,
+                   before={"status": order["status"]}, after={"status": saved["status"] if saved else None})
+            return jsonify(success=True, found=True, order=saved)
+        _audit("netflix.order.reconcile.not_found", "netflix_order", order_id,
+               before={"status": order["status"]}, after={"provider_order_found": False})
+        return jsonify(success=True, found=False)
+    except (client.ProviderError, service.ShopError) as exc:
+        return jsonify(success=False, error=getattr(exc, "code", "reconciliation_failed")), 503
+
+
+@admin_api_bp.route("/netflix/orders/<int:order_id>/refund", methods=["POST"])
+@admin_token_required
+def netflix_order_refund(order_id):
+    from .netflix import storage
+    body = request.get_json(silent=True) or {}
+    reference = str(body.get("refund_reference") or "").strip()
+    if len(reference) < 3:
+        return jsonify(success=False, error="refund_reference_required"), 400
+    before = storage.get_order(order_id)
+    result = storage.admin_mark_refunded(order_id, refund_reference=reference)
+    if not result:
+        return jsonify(success=False, error="order_not_refundable"), 409
+    _audit("netflix.order.vietqr_refund", "netflix_order", order_id,
+           before={"status": before["status"] if before else None}, after={"status": result["status"], "refund_reference": reference[:80]})
+    return jsonify(success=True, order=result)
+
+
 # ---- Dashboard & Overview ----
 
 @admin_api_bp.route("/overview", methods=["GET"])

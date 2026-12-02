@@ -123,6 +123,17 @@ CLOUDINARY_FOLDER=locket-gold/reviews
 CLOUDINARY_CREATOR_FOLDER=locket-gold/creators
 ENABLE_ACCEL_REDIRECT=0
 
+# Netflix supplier credentials (separate from LUNAKEY_API_KEY).
+# Leave disabled until all credentials are configured and the catalog is reviewed.
+LUNAKEY_NETFLIX_API_KEY=<provider_api_key>
+LUNAKEY_NETFLIX_API_SECRET=<provider_api_secret>
+NETFLIX_ENABLED=0
+NETFLIX_WORKER_ENABLED=0
+NETFLIX_KEY_ENCRYPTION_KEY=<fernet_key_generated_once_and_backed_up>
+NETFLIX_WORKER_POLL_SECONDS=2
+NETFLIX_LEASE_SECONDS=120
+NETFLIX_MAX_ATTEMPTS=5
+
 # Local-storage alternative only:
 # REVIEW_STORAGE_PROVIDER=local
 # REVIEW_STORAGE_ROOT=/var/lib/locket-gold/reviews
@@ -153,6 +164,47 @@ Khoá quyền bảo mật file env:
 sudo chown root:locket /etc/locket-gold.env
 sudo chmod 640 /etc/locket-gold.env
 ```
+
+### Cửa hàng Netflix
+
+- Phát triển cục bộ: điền hai thông tin nhà cung cấp và khóa Fernet vào `backend/.env` (tệp này không được commit). Production: đặt chúng trong `/etc/locket-gold.env` đã giới hạn quyền như trên.
+- Tạo khóa mã hóa một lần bằng lệnh `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Lưu bản dự phòng ở nơi an toàn và giữ nguyên khóa khi triển khai; thay hoặc mất khóa khiến key cũ không giải mã được.
+- Sau khi điền các biến, đặt `NETFLIX_ENABLED=1` và `NETFLIX_WORKER_ENABLED=1`, cài dependency bằng `pip install -r requirements.txt`, rồi khởi động lại backend.
+- Vào trang quản trị **Netflix**, nhấn **Đồng bộ nhà cung cấp**, đặt giá bán cho từng gói và chỉ bật các gói đã kiểm tra. Đồng bộ danh mục không tự mở bán.
+- Khi nhà cung cấp trả lỗi xác thực hoặc tạm dừng dịch vụ, backend sẽ tạm dừng worker. Sửa thông tin/cấu hình trước, rồi dùng nút **Bật lại sau khi đã kiểm tra cấu hình** trong trang quản trị.
+- `LUNAKEY_NETFLIX_API_KEY` và `LUNAKEY_NETFLIX_API_SECRET` khác hoàn toàn `LUNAKEY_API_KEY`; không đưa biến nào có tiền tố `VITE_` vào frontend.
+
+#### Thông báo Telegram cho Netflix
+
+- Dùng `TELEGRAM_BOT_TOKEN` và `TELEGRAM_CHAT_ID` hiện có; bật `TELEGRAM_NOTIFICATIONS_ENABLED=1`.
+- `TELEGRAM_NOTIFY_NETFLIX_PAID=1` báo khi Coin đã trừ hoặc QR được xác nhận đã thanh toán. Tạo QR chưa thanh toán không gửi tin.
+- `TELEGRAM_NOTIFY_NETFLIX_DELIVERED=1` báo khi key đã lưu thành công, gồm cả đối soát thủ công. Tin nhắn chỉ có thông tin đơn, không chứa key hoặc thông tin xác thực.
+- `TELEGRAM_NETFLIX_ADMIN_URL` là URL HTTPS tùy chọn; mặc định dùng URL quản trị hiện có với `tab=netflix`.
+- Worker Telegram chạy riêng, mặc định bật qua `NETFLIX_TELEGRAM_WORKER_ENABLED=1`; chu kỳ mặc định 2 giây, lease 30 giây, tối đa 5 lần thử an toàn. Khởi động lại backend sau khi đổi cấu hình.
+- Migration chỉ tạo bảng `netflix_notification_events`, không phát lại thông báo cho đơn lịch sử. Sự kiện được ghi cùng transaction thanh toán/giao key và có khóa duy nhất theo đơn + loại tin.
+- Trong trang quản trị Netflix, phần **Thông báo Telegram** hiển thị trạng thái gửi. `unclear` nghĩa là không xác định Telegram đã nhận tin hay chưa (timeout hoặc restart lúc đang gửi); kiểm tra bot trước khi quyết định gửi lại. Worker không tự gửi lại các tin này. `failed` là lỗi đã dừng thử; xem `last_error_code` qua API quản trị để kiểm tra cấu hình/quyền của bot.
+- Tắt một loại thông báo sẽ bỏ qua các sự kiện mới của loại đó. Bật lại không phát lại các sự kiện đã bỏ qua.
+
+#### Cập nhật bản sửa thanh toán Netflix
+
+1. Sao lưu SQLite bằng `sqlite3.Connection.backup()` (hoặc lệnh `.backup` của SQLite) khi có WAL; không chỉ sao chép riêng file `.db` đang chạy. Giữ bản dự phòng khóa `NETFLIX_KEY_ENCRYPTION_KEY` đang dùng và không tạo khóa mới khi nâng cấp.
+2. Kiểm thử trên bản sao DB với worker tắt. Migration thêm `settled_payment_order_id`, giữ `payment_order_id` làm liên kết QR mới nhất và truy vết QR cũ qua `renewed_from_payment_id`. Bảng sản phẩm thêm `provider_stock_deficit` để giữ phần thiếu hụt khi supplier giảm tồn xuống dưới số đơn đã giữ chỗ; hủy đơn sẽ bù thiếu hụt trước khi tăng số lượng có thể bán. Chạy migration, `recover_paid_payments()` và `expire_pending_payments()` hai lần để xác nhận không tạo thêm job hay trả tồn kho hai lần. Không chạy provider thật trên bản sao.
+3. Kiểm tra mã chuyển khoản trùng trong khoảng cách ly mã (mặc định 24 giờ):
+
+   ```sql
+   SELECT transfer_code, COUNT(*) AS payment_count, GROUP_CONCAT(id) AS payment_ids
+   FROM payment_orders
+   WHERE transfer_code IS NOT NULL
+     AND (created_at >= :quarantine_cutoff OR updated_at >= :quarantine_cutoff)
+   GROUP BY transfer_code HAVING COUNT(*) > 1;
+   ```
+
+   `quarantine_cutoff` là Unix timestamp hiện tại trừ `PAYMENT_CODE_REUSE_DELAY_SECONDS`. Đây là danh sách cần đối chiếu thời gian giao dịch ngân hàng, không phải mọi lần tái sử dụng mã đều sai. Với các mã chưa phân biệt được chủ đơn, tạm để `PAYMENT_WEBHOOK_ENABLED=0`, lưu bank reference và xác nhận thủ công đúng payment sau khi kiểm tra chứng từ. Sau đối soát bật lại webhook và kiểm tra việc gửi lại các sự kiện bị tạm dừng từ SePay. Không chọn đơn mới nhất để đoán người nhận.
+4. Triển khai backend trước frontend. Worker và API Netflix phục hồi payment đã `paid` ở QR cũ nhưng chưa có job, đồng thời hủy đơn chưa thanh toán đã `expired`/`cancelled` để trả giữ chỗ đúng một lần. Việc phục hồi có thể tạo job giao key cho đơn đã trả tiền; chỉ bật worker production sau khi kiểm tra dữ liệu và cấu hình supplier.
+5. Đồng bộ lại catalog ở trang admin Netflix. Bản sửa giữ cờ khả dụng do supplier báo tách khỏi số lượng đang giữ chỗ; cần một lần đồng bộ để khôi phục cờ bị bản cũ tắt. Đồng bộ không tự mở bán sản phẩm admin đã tắt.
+6. Kiểm tra giao diện: thử lại sau timeout giữ cùng giao dịch, chi tiết tự hiển thị key, lịch sử có trang trước/sau. Nếu nhiều QR của cùng đơn đều đã nhận tiền, admin hiển thị từng mã giao dịch trong cảnh báo đối soát; hệ thống chỉ giao một key. Hoàn khoản chuyển dư theo chứng từ ngân hàng, không dùng thao tác hoàn toàn bộ đơn đã hoàn tất để ghi nhận khoản hoàn dư.
+
+Retry trong trình duyệt giữ khóa giao dịch ở bộ nhớ của tab đang mở. Khi tải lại tab trong lúc chưa xác định kết quả, kiểm tra lịch sử đơn trước khi mua mới. Bản sửa không tự sửa chứng từ ngân hàng lịch sử hoặc tự thực hiện chuyển khoản hoàn tiền.
 
 ### 3.3 Cài đặt systemd service
 ```bash

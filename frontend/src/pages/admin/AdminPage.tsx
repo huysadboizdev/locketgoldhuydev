@@ -13,7 +13,9 @@ import { AdminReviews } from './AdminReviews';
 import { AdminCreators } from './AdminCreators';
 import { AdminSystem } from './AdminSystem';
 import { AdminAuditLogs } from './AdminAuditLogs';
+import { AdminNetflix } from './AdminNetflix';
 import { fetchAdminOverview } from '../../api/adminEndpoints';
+import { refreshAdminScreen } from '../../hooks/useAdminRefresh';
 
 export const AdminPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -24,6 +26,7 @@ export const AdminPage: React.FC = () => {
     'orders',
     'payments',
     'plans',
+    'netflix',
     'coupons',
     'queue',
     'reviews',
@@ -58,6 +61,10 @@ export const AdminPage: React.FC = () => {
     plans: {
       title: 'Danh Mục Gói Dịch Vụ',
       subtitle: 'Thiết lập biểu giá VND, Coin và thời hạn các gói Locket Gold',
+    },
+    netflix: {
+      title: 'Quản lý cửa hàng key Netflix',
+      subtitle: 'Đồng bộ tồn kho, đặt giá bán, theo dõi giao key và đối soát hoàn tiền',
     },
     coupons: {
       title: 'Quản Lý Mã Giảm Giá (Coupons)',
@@ -113,10 +120,11 @@ export const AdminPage: React.FC = () => {
 
   const handleGlobalRefresh = async () => {
     setIsRefreshing(true);
-    await loadBadges();
-    // Dispatch custom event to tell active subtab to refresh if desired
-    window.dispatchEvent(new CustomEvent('admin-refresh'));
-    setTimeout(() => setIsRefreshing(false), 500);
+    try {
+      await Promise.all([loadBadges(), refreshAdminScreen()]);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   return (
@@ -135,6 +143,7 @@ export const AdminPage: React.FC = () => {
       {activeTab === 'orders' && <AdminOrders />}
       {activeTab === 'payments' && <AdminPayments />}
       {activeTab === 'plans' && <AdminPlans />}
+      {activeTab === 'netflix' && <AdminNetflix />}
       {activeTab === 'coupons' && <AdminCoupons />}
       {activeTab === 'queue' && <AdminQueue />}
       {activeTab === 'reviews' && <AdminReviews />}

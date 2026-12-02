@@ -1,3 +1,4 @@
+import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Clock,
@@ -21,10 +22,9 @@ export const AdminQueue: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
-  const loadQueue = useCallback(async () => {
+  const loadQueue = useCallback(async (silent = false) => {
     try {
-      setIsLoading(true);
-      setError(null);
+      if (!silent) { setIsLoading(true); setError(null); }
       const res = await fetchAdminQueue();
       if (res.success) {
         const queueItems = res.items || res.snapshot?.items || [];
@@ -35,11 +35,13 @@ export const AdminQueue: React.FC = () => {
         setTotalInQueue(totalQ);
       }
     } catch (err: any) {
-      setError(err.message || 'Không thể lấy thông tin hàng đợi.');
+      if (!silent) setError(err.message || 'Không thể lấy thông tin hàng đợi.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, []);
+
+  useAdminRefresh(loadQueue);
 
   useEffect(() => {
     loadQueue();
@@ -48,7 +50,7 @@ export const AdminQueue: React.FC = () => {
   useEffect(() => {
     if (!autoRefresh) return;
     const interval = setInterval(() => {
-      loadQueue();
+      loadQueue(true);
     }, 5000);
     return () => clearInterval(interval);
   }, [autoRefresh, loadQueue]);
@@ -82,7 +84,7 @@ export const AdminQueue: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="admin-page space-y-6">
       {/* Top Status Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 shadow-lg backdrop-blur-md">
@@ -144,9 +146,9 @@ export const AdminQueue: React.FC = () => {
             <Layers className="h-4 w-4 text-amber-400" />
             <span>Danh Sách Yêu Cầu Cấp Phép Hiện Tại</span>
           </h3>
-          <button
+          <button aria-label="Làm mới"
             type="button"
-            onClick={loadQueue}
+            onClick={() => void loadQueue()}
             disabled={isLoading}
             className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
           >
@@ -156,7 +158,7 @@ export const AdminQueue: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-800 text-zinc-400 bg-zinc-950/60">
                 <th className="py-3 px-4 font-semibold">Vị trí</th>
@@ -187,35 +189,35 @@ export const AdminQueue: React.FC = () => {
               ) : (
                 visibleItems.map((item, idx) => (
                   <tr key={item.client_id || idx} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-amber-400">
+                    <td data-label="Vị trí" className="py-3 px-4 font-mono font-bold text-amber-400">
                       #{item.position || (page - 1) * ADMIN_PAGE_SIZE + idx + 1}
                     </td>
-                    <td className="py-3 px-4 font-bold text-white">
+                    <td data-label="Locket Username" className="py-3 px-4 font-bold text-white">
                       {item.username}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-zinc-400 truncate max-w-[140px]" title={item.client_id}>
+                    <td data-label="Client ID" className="py-3 px-4 font-mono text-[11px] text-zinc-400 truncate max-w-[140px]" title={item.client_id}>
                       {item.client_id}
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label="Nền tảng" className="py-3 px-4">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.platform === 'ios' ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'}`}>
                         {item.platform ? item.platform.toUpperCase() : 'IOS'}
                       </span>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label="Trạng thái" className="py-3 px-4">
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(item.status)}`}>
                         {item.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-zinc-300">
+                    <td data-label="Thời gian ước tính" className="py-3 px-4 text-zinc-300">
                       {item.estimated_time ? `~${item.estimated_time}s` : '---'}
                     </td>
-                    <td className="py-3 px-4 text-zinc-400 whitespace-nowrap">
+                    <td data-label="Đưa vào hàng" className="py-3 px-4 text-zinc-400 whitespace-nowrap">
                       {formatDate(item.created_at)}
                     </td>
-                    <td className="py-3 px-4 text-zinc-400">
+                    <td data-label="Lần thử" className="py-3 px-4 text-zinc-400">
                       {item.attempts || 0}
                     </td>
-                    <td className="py-3 px-4 font-mono text-rose-400 text-[11px] truncate max-w-[180px]" title={item.error || ''}>
+                    <td data-label="Lỗi / Ghi chú" className="py-3 px-4 font-mono text-rose-400 text-[11px] truncate max-w-[180px]" title={item.error || ''}>
                       {item.error || '---'}
                     </td>
                   </tr>
