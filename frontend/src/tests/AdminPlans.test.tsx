@@ -42,14 +42,91 @@ const openCreatePlan = async () => {
 };
 
 describe('AdminPlans create modal', () => {
-  it('creates a manual Locket module plan with both platform modes fixed to admin processing', async () => {
+  it('offers Pro directly as a service and saves it with automatic payment and manual fulfillment', async () => {
+    mockedCreateAdminPlan.mockResolvedValue({success: true} as any);
+    await openCreatePlan();
+    const service = screen.getByLabelText('Dịch vụ');
+    const proOption = service.querySelector('option[value="manual_locket_pro"]');
+    expect(proOption).not.toBeNull();
+    expect(proOption).toHaveTextContent('Locket Gold Pro 4 in 1');
+    fireEvent.change(service, {target: {value: 'manual_locket_pro'}});
+    expect(service).toHaveValue('manual_locket_pro');
+    expect(screen.getByLabelText('Nguồn kích hoạt (Provider)')).toHaveValue('manual_locket_pro');
+    expect(screen.getByLabelText('Nguồn kích hoạt (Provider)')).toBeDisabled();
+    expect(screen.getByLabelText('Luồng xử lý iOS')).toHaveValue('manual_contact');
+    expect(screen.getByLabelText('Luồng xử lý Android')).toHaveValue('manual_contact');
+    expect(screen.getByLabelText('Tên gói *')).toHaveValue('');
+    expect(screen.getByLabelText('Thời hạn (ngày) *')).toHaveValue(null);
+    expect(screen.getByLabelText(/Giá VND/)).toHaveValue('');
+    expect(screen.getByLabelText(/Danh sách tính năng/)).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Tên gói *'), {target: {value: 'Operator supplied plan'}});
+    fireEvent.change(screen.getByLabelText('Mã Slug *'), {target: {value: 'operator-supplied-plan'}});
+    fireEvent.change(screen.getByLabelText('Thời hạn (ngày) *'), {target: {value: '17'}});
+    fireEvent.change(screen.getByLabelText(/Giá VND/), {target: {value: '41000'}});
+    fireEvent.submit(screen.getByRole('button', {name: 'Tạo Gói Mới'}).closest('form')!);
+    await waitFor(() => expect(mockedCreateAdminPlan).toHaveBeenCalledWith(expect.objectContaining({
+      service_type: 'locket', activation_provider: 'manual_locket_pro',
+      name: 'Operator supplied plan', duration_days: 17, price_vnd: 41000,
+      ios_fulfillment_mode: 'manual_contact', android_fulfillment_mode: 'manual_contact',
+    })));
+  });
+
+  it('returns to ordinary Locket when switching away from the Pro service', async () => {
+    await openCreatePlan();
+    fireEvent.change(screen.getByLabelText('Dịch vụ'), {target: {value: 'manual_locket_pro'}});
+    expect(screen.getByLabelText('Nguồn kích hoạt (Provider)')).toHaveValue('manual_locket_pro');
+    fireEvent.change(screen.getByLabelText('Dịch vụ'), {target: {value: 'locket'}});
+    expect(screen.getByLabelText('Dịch vụ')).toHaveValue('locket');
+    expect(screen.getByLabelText('Nguồn kích hoạt (Provider)')).toHaveValue('legacy_locket');
+    expect(screen.getByLabelText('Nguồn kích hoạt (Provider)')).not.toBeDisabled();
+    expect(screen.getByLabelText('Luồng xử lý Android')).toHaveValue('apk_download');
+  });
+
+  it.each(['manual_locket', 'spotify'])('keeps retired %s plans readable without editable sales controls', async (retired) => {
+    mockedFetchAdminPlans.mockResolvedValue({ success: true, plans: [{
+      id: 90, name: 'Historical plan', slug: 'old-plan', price_vnd: 30000, price_coin: 30,
+      duration_days: 30, supported_platforms: 'all', is_active: false, features: [],
+      service_type: retired === 'spotify' ? 'spotify' : 'locket',
+      activation_provider: retired === 'spotify' ? 'legacy_locket' : 'manual_locket',
+    }] } as any);
+    renderPlans();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa' }));
+    expect(screen.getByLabelText('Tên gói *')).toHaveValue('Historical plan');
+    expect(screen.getByLabelText('Tên gói *')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Lưu Thay Đổi' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: /đã ngừng bán/ })).toBeDisabled();
+  });
+  it('creates a Pro module plan with both platform modes fixed to admin processing', async () => {
     mockedFetchAdminPlans.mockResolvedValue({ success: true, plans: [] });
     await openCreatePlan();
-    fireEvent.change(screen.getByLabelText('Nguồn kích hoạt (Provider)'), { target: { value: 'manual_locket' } });
+    fireEvent.change(screen.getByLabelText('Nguồn kích hoạt (Provider)'), { target: { value: 'manual_locket_pro' } });
     expect(screen.getByLabelText('Luồng xử lý iOS')).toHaveValue('manual_contact');
     expect(screen.getByLabelText('Luồng xử lý Android')).toHaveValue('manual_contact');
     expect(screen.getByLabelText('Luồng xử lý iOS')).toBeDisabled();
-    expect(screen.getByText(/Admin sẽ gửi DNS thủ công/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin xử lý thủ công/)).toBeInTheDocument();
+  });
+  it('starts Pro commercial fields blank and saves only admin supplied details', async () => {
+    await openCreatePlan();
+    fireEvent.change(screen.getByLabelText('Nguồn kích hoạt (Provider)'), { target: { value: 'manual_locket_pro' } });
+    expect(screen.queryByRole('option', { name: /Photobooth/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Spotify Premium' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Tên gói *')).toHaveValue('');
+    expect(screen.getByLabelText('Thời hạn (ngày) *')).toHaveValue(null);
+    expect(screen.getByLabelText(/Giá VND/)).toHaveValue('');
+    expect(screen.getByLabelText(/Danh sách tính năng/)).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Tên gói *'), { target: { value: 'My plan' } });
+    fireEvent.change(screen.getByLabelText('Mã Slug *'), { target: { value: 'my-plan' } });
+    const form = screen.getByRole('button', { name: 'Tạo Gói Mới' }).closest('form')!;
+    fireEvent.submit(form);
+    expect(mockedCreateAdminPlan).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Thời hạn (ngày) *'), { target: { value: '23' } });
+    fireEvent.change(screen.getByLabelText(/Giá VND/), { target: { value: '37000' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(mockedCreateAdminPlan).toHaveBeenCalledWith(expect.objectContaining({
+      activation_provider: 'manual_locket_pro', service_type: 'locket', name: 'My plan',
+      duration_days: 23, price_vnd: 37000, features: [], short_description: '',
+      ios_fulfillment_mode: 'manual_contact', android_fulfillment_mode: 'manual_contact',
+    })));
   });
   beforeEach(() => {
     document.documentElement.classList.remove('dark', 'light');
@@ -93,7 +170,7 @@ describe('AdminPlans create modal', () => {
     const coinInput = screen.getByLabelText('Giá Coin *');
     expect(coinInput).toHaveAttribute('readonly');
     expect(coinInput).toHaveClass('focus-visible:ring-2');
-    expect(coinInput).toHaveValue('50');
+    expect(coinInput).toHaveValue('');
 
     fireEvent.change(vndInput, { target: { value: '120.000' } });
 

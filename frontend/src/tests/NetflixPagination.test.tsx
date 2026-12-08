@@ -2,7 +2,7 @@ import React from 'react';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {NetflixStore} from '../pages/dashboard/NetflixStore';
-import {AdminNetflix} from '../pages/admin/AdminNetflix';
+import {AdminKeyOrders} from '../pages/admin/AdminKeyOrders';
 import * as api from '../api/netflix';
 import type {AdminNetflixOrder} from '../api/netflix';
 import {deferred, history, order, payment, setupNetflixMocks} from './netflixTestSupport';
@@ -42,7 +42,7 @@ it('loads older admin reconciliation orders and stays on their page after retry'
   vi.mocked(api.fetchAdminNetflix).mockResolvedValue({success: true, status: {enabled: true, worker_enabled: true, configured: true, encryption_configured: true, paused: false, pause_reason: null}, products: [], jobs: {}});
   vi.mocked(api.fetchAdminNetflixOrders).mockImplementation((_limit, offset) => Promise.resolve({success: true, items: offset === 90 ? [old] : [], total: 101, limit: 30, offset: offset || 0}));
   vi.mocked(api.retryAdminNetflixOrder).mockResolvedValue({success: true});
-  render(<AdminNetflix />);
+  render(<AdminKeyOrders />);
   const next = await screen.findByRole('button', {name: 'Trang sau'});
   for (let i = 0; i < 3; i++) {
     await waitFor(() => expect(next).not.toBeDisabled());
@@ -60,7 +60,7 @@ it('shows multiple bank receipts to the administrator', async () => {
     reason: 'multiple_paid_payments', payments: [{id: 1, payment_code: 'PAY-1', amount_vnd: 10000, bank_transaction_id: 'BANK-EXTRA-1', paid_at: 1},
       {id: 2, payment_code: 'PAY-2', amount_vnd: 10000, bank_transaction_id: 'BANK-EXTRA-2', paid_at: 2}],
   }}]});
-  render(<AdminNetflix />);
+  render(<AdminKeyOrders />);
   await screen.findByText(/Có nhiều khoản thanh toán/);
   expect(screen.getByText(/BANK-EXTRA-2/)).toBeInTheDocument();
 });

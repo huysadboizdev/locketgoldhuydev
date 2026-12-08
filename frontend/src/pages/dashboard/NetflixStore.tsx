@@ -1,10 +1,29 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, LoaderCircle, RefreshCw, ShieldCheck, Tv } from 'lucide-react';
+import { LoaderCircle, RefreshCw, ShieldCheck, Tv } from 'lucide-react';
+import { KeyDeliveryActions } from '../../components/KeyDeliveryActions';
+import {KeyProductCard, type KeyCatalogState} from './KeyProductCard';
 import { ApiError } from '../../api/client';
+import {useLiveRefresh} from '../../hooks/useLiveRefresh';
 import { cancelNetflixPayment, createNetflixPayment, fetchNetflixOrder, fetchNetflixOrders, fetchNetflixPaymentStatus, fetchNetflixProducts, purchaseNetflixWithCoin } from '../../api/netflix';
-import type { NetflixOrder, NetflixPayment, NetflixProduct } from '../../types/netflix';
+import type { KeyProductType, NetflixOrder, NetflixPayment, NetflixProduct } from '../../types/netflix';
+import {useCheckoutReview} from '../../features/checkoutReview/useCheckoutReview';
+import {useSeasonalCheckoutLock} from '../../features/seasonal/SeasonalProvider';
+import {PurchaseReviewDialog} from '../../features/checkoutReview/PurchaseReviewDialog';
+import type {PurchaseExecution} from '../../features/checkoutReview/types';
+import {useGuideAnchor, useGuideProgress} from '../../features/purchaseGuide/PurchaseGuideProvider';
 
-interface Props { onBalanceChanged: () => void; }
+interface Props {
+  onBalanceChanged: () => void;
+  productType?: KeyProductType;
+  embedded?: boolean;
+  renderCatalog?: (catalog: KeyCatalogState) => React.ReactNode;
+  historyOnly?: boolean;
+  onGoToOrders?: () => void;
+  refreshVersion?: number;
+  detailOnly?: boolean;
+  detailOrder?: NetflixOrder;
+  onCloseDetail?: () => void;
+}
 
 const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
 const ACTIVE_PAYMENT_STATUSES = ['pending', 'underpaid', 'review_needed'];
@@ -14,12 +33,15 @@ const statusLabel: Record<string, string> = {
 };
 const newIdempotencyKey = () => globalThis.crypto?.randomUUID?.() ?? `web_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 const PAGE_SIZE = 30;
-type PurchaseAttempt = {product: NetflixProduct; method: 'coin' | 'qr'; key: string};
+type PurchaseAttempt = {product: NetflixProduct; method: 'coin' | 'qr'; key: string; reviewToken: string};
+const orderProduct = (order: NetflixOrder): KeyProductType => order.product_type || 'netflix';
+const inSection = (order: NetflixOrder, productType?: KeyProductType) => !productType || orderProduct(order) === productType;
 const activePayment = (order: NetflixOrder) => order.status === 'awaiting_payment' && order.payment
   && ACTIVE_PAYMENT_STATUSES.includes(order.payment.status) && order.payment.expires_at > Date.now() / 1000
   ? order.payment : null;
 
-export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
+export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, embedded = false, renderCatalog,
+  historyOnly = false, onGoToOrders, refreshVersion = 0, detailOnly = false, detailOrder, onCloseDetail }) => {
   const [products, setProducts] = useState<NetflixProduct[]>([]);
   const [storeEnabled, setStoreEnabled] = useState(false);
   const [orders, setOrders] = useState<NetflixOrder[]>([]);
@@ -30,9 +52,10 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(0);
   const [total, setTotal] = useState(0);
+  const [historyScope, setHistoryScope] = useState(productType);
+  const [paymentScope, setPaymentScope] = useState<KeyProductType>('netflix');
   const [pendingAttempt, setPendingAttempt] = useState<PurchaseAttempt | null>(null);
   const [detailRetryId, setDetailRetryId] = useState<number | null>(null);
   const knownStatuses = useRef<Record<number, string>>({});
@@ -48,10 +71,25 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
   const restorePayment = useRef(true);
   const attemptRef = useRef<PurchaseAttempt | null>(null);
   const purchaseInFlight = useRef(false);
+  const productTypeRef = useRef(productType);
+  productTypeRef.current = productType;
+  const previousProductType = useRef(productType);
+  const previousRefreshVersion = useRef(refreshVersion);
+  const checkoutReview = useCheckoutReview(productType || 'all');
+  useSeasonalCheckoutLock(!!selected || !!payment || checkoutReview.open || !!pendingAttempt);
+  const productsAnchor = useGuideAnchor('keyshop.products');
+  const resultAnchor = useGuideAnchor('keyshop.result');
+  useGuideProgress({source: 'keyshop', product: selected ? orderProduct(selected) : productType, stage: checkoutReview.open ? 'review' : selected || payment ? 'waiting' : 'plan',
+    target:selected?.status === 'completed' && selected.key && orderProduct(selected) === 'locket' ? 'keyshop.locket-activate' : undefined,
+    pendingPayment: !!payment && ACTIVE_PAYMENT_STATUSES.includes(payment.status), uncertain: !!pendingAttempt,
+    orderStatus: selected?.status});
+  const paymentScopeRef = useRef<KeyProductType>('netflix');
 
-  const trackPayment = useCallback((next: NetflixPayment | null, orderId: number | null = null) => {
+  const trackPayment = useCallback((next: NetflixPayment | null, orderId: number | null = null, kind: KeyProductType = 'netflix') => {
     paymentRef.current = next;
     paymentOrderId.current = next ? orderId : null;
+    paymentScopeRef.current = kind;
+    setPaymentScope(kind);
     setPayment(next);
   }, []);
 
@@ -63,13 +101,23 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
   };
 
   const refresh = useCallback(async () => {
+    if (detailOnly) return;
+    const requestedProductType = productType;
+    if (requestedProductType !== productTypeRef.current) return;
     const requestedPage = pageRef.current;
     const generation = ++historyGeneration.current;
-    const [catalog, history] = await Promise.all([fetchNetflixProducts(), fetchNetflixOrders(PAGE_SIZE, requestedPage * PAGE_SIZE)]);
-    if (generation !== historyGeneration.current || requestedPage !== pageRef.current) return;
-    setProducts(catalog.data.products);
-    setStoreEnabled(catalog.data.enabled);
-    setOrders(history.items);
+    const [catalog, history] = await Promise.all([historyOnly ? Promise.resolve(null) : fetchNetflixProducts(), requestedProductType
+      ? fetchNetflixOrders(PAGE_SIZE, requestedPage * PAGE_SIZE, requestedProductType)
+      : fetchNetflixOrders(PAGE_SIZE, requestedPage * PAGE_SIZE)]);
+    if (generation !== historyGeneration.current || requestedPage !== pageRef.current
+      || requestedProductType !== productTypeRef.current) return;
+    const scopedOrders = history.items.filter((order) => inSection(order, requestedProductType));
+    if (catalog) {
+      setProducts(catalog.data.products);
+      setStoreEnabled(catalog.data.enabled);
+    }
+    setOrders(scopedOrders);
+    setHistoryScope(requestedProductType);
     setTotal(history.total);
     const lastPage = Math.max(0, Math.ceil(history.total / PAGE_SIZE) - 1);
     if (requestedPage > lastPage) {
@@ -82,28 +130,72 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
     Object.assign(knownStatuses.current, Object.fromEntries(history.items.map((order) => [order.id, order.status])));
     if (restorePayment.current && requestedPage === 0) {
       restorePayment.current = false;
-      const pending = history.items.find((order) => activePayment(order));
-      if (!paymentRef.current && pending) trackPayment(activePayment(pending), pending.id);
+      const pending = scopedOrders.find((order) => activePayment(order));
+      if (pending && (!paymentRef.current || (requestedProductType && paymentScopeRef.current !== requestedProductType))) {
+        trackPayment(activePayment(pending), pending.id, orderProduct(pending));
+      }
     }
     const tracked = history.items.find((order) => order.id === paymentOrderId.current);
     if (tracked && !activePayment(tracked)) trackPayment(null);
-  }, [trackPayment]);
+  }, [trackPayment, productType, historyOnly, detailOnly]);
+
+  useEffect(() => {
+    if (previousProductType.current === productType) return;
+    previousProductType.current = productType;
+    historyGeneration.current++;
+    pageRef.current = 0;
+    setPage(0);
+    setOrders([]);
+    setTotal(0);
+    selectedId.current = null;
+    selectionGeneration.current++;
+    detailRequest.current++;
+    setSelected(null);
+    setDetailRetryId(null);
+    setLoading(true);
+    setMessage('');
+    setError('');
+    restorePayment.current = true;
+  }, [productType]);
 
   useEffect(() => {
     let cancelled = false;
-    void refresh().catch(() => {if (!cancelled) setError('Không tải được cửa hàng Netflix. Vui lòng tải lại sau.');})
+    void refresh().catch(() => {if (!cancelled) setError(historyOnly ? 'Không tải được lịch sử đơn key. Vui lòng thử làm mới.' : 'Không tải được cửa hàng key. Vui lòng tải lại sau.');})
       .finally(() => {if (!cancelled) setLoading(false);});
     return () => {cancelled = true; historyGeneration.current++;};
-  }, [page, refresh]);
+  }, [page, refresh, refreshVersion, historyOnly]);
+
+  useLiveRefresh(() => refresh(), 8_000, historyOnly && !detailOnly);
 
   const loadSelected = useCallback(async (id: number, generation: number) => {
     const request = ++detailRequest.current;
     const detail = await fetchNetflixOrder(id);
     if (selectedId.current !== id || generation !== selectionGeneration.current || request !== detailRequest.current) return;
     setSelected(detail.order);
-    if (paymentOrderId.current === id) trackPayment(activePayment(detail.order), id);
+    if (paymentOrderId.current === id) trackPayment(activePayment(detail.order), id, orderProduct(detail.order));
     return detail.order;
   }, [trackPayment]);
+
+  useEffect(() => {
+    if (previousRefreshVersion.current === refreshVersion) return;
+    previousRefreshVersion.current = refreshVersion;
+    const id = selectedId.current;
+    if (!id) return;
+    const generation = selectionGeneration.current;
+    let cancelled = false;
+    void loadSelected(id, generation)
+      .then((detail) => {
+        if (!cancelled && detail) {
+          if (detailOnly) trackPayment(activePayment(detail), detail.id, orderProduct(detail));
+          setError('');
+        }
+      })
+      .catch(() => {
+        if (!cancelled && selectedId.current === id && selectionGeneration.current === generation)
+          setError('Không tải được thông tin đơn hàng. Vui lòng thử làm mới.');
+      });
+    return () => {cancelled = true;};
+  }, [refreshVersion, loadSelected, detailOnly, trackPayment]);
 
   const updateSelectedPaymentOrder = useCallback(async (order: NetflixOrder) => {
     if (selectedId.current !== order.id) return;
@@ -198,7 +290,7 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
         }
         if (result.payment.status !== 'pending') {
           const isExpired = ['expired', 'cancelled'].includes(result.payment.status);
-          trackPayment(isExpired || result.payment.status === 'paid' ? null : {...payment, status: result.payment.status}, result.order.id);
+          trackPayment(isExpired || result.payment.status === 'paid' ? null : {...payment, status: result.payment.status}, result.order.id, orderProduct(result.order));
           setMessage(isExpired ? '' : result.payment.status === 'paid'
             ? 'Đã nhận thanh toán. Đơn đang lấy key.'
             : 'Trạng thái thanh toán đã được cập nhật.');
@@ -221,11 +313,11 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
     }
   };
 
-  const buy = async (product: NetflixProduct, method: 'coin' | 'qr') => {
-    if (purchaseInFlight.current) return;
-    if (attemptRef.current && (attemptRef.current.product.plan !== product.plan || attemptRef.current.method !== method)) return;
+  const buy = async (product: NetflixProduct, method: 'coin' | 'qr', reviewToken: string): Promise<PurchaseExecution> => {
+    if (purchaseInFlight.current) return 'uncertain';
+    if (attemptRef.current && (attemptRef.current.product.plan !== product.plan || attemptRef.current.method !== method)) return 'uncertain';
     purchaseInFlight.current = true;
-    const attempt = attemptRef.current ?? {product, method, key: newIdempotencyKey()};
+    const attempt = attemptRef.current ?? {product, method, key: newIdempotencyKey(), reviewToken};
     attemptRef.current = attempt;
     setBusyPlan(product.plan); setError(''); setMessage(''); trackPayment(null); setSelected(null);
     setDetailRetryId(null);
@@ -234,14 +326,14 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
     let created: NetflixOrder;
     try {
       if (method === 'coin') {
-        const result = await purchaseNetflixWithCoin(product.plan, attempt.key);
+        const result = await purchaseNetflixWithCoin(product.plan, attempt.key, attempt.reviewToken);
         created = result.order;
         setMessage('Đã tạo đơn. Key sẽ xuất hiện tại đây sau khi nhà cung cấp xác nhận.');
         balanceCallback.current();
       } else {
-        const result = await createNetflixPayment(product.plan, attempt.key);
+        const result = await createNetflixPayment(product.plan, attempt.key, attempt.reviewToken);
         created = result.order;
-        trackPayment(activePayment({...created, payment: result.payment}), created.id);
+        trackPayment(activePayment({...created, payment: result.payment}), created.id, orderProduct(created));
         restorePayment.current = false;
         setMessage(created.status === 'awaiting_payment' ? 'Quét mã VietQR hoặc chuyển đúng số tiền và nội dung bên dưới.' : 'Đã nhận thanh toán. Đơn đang lấy key.');
       }
@@ -254,15 +346,23 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
       try {
         await Promise.all([refresh(), loadSelected(created.id, generation)]);
       } catch {setError('Đã tạo đơn, chưa tải được chi tiết. Vui lòng làm mới lịch sử.');}
+      return 'created';
     } catch (reason) {
       const uncertain = !(reason instanceof ApiError) || reason.status === 0 || reason.status === 408 || reason.status >= 500;
       if (uncertain) setPendingAttempt(attempt);
       else {attemptRef.current = null; setPendingAttempt(null);}
       showError(reason);
+      if (!uncertain) throw reason;
+      return 'uncertain';
     } finally {purchaseInFlight.current = false; setBusyPlan(null);}
   };
 
-  const openOrder = async (order: NetflixOrder) => {
+  const requestPurchase = (product: NetflixProduct, method: 'coin' | 'qr') => {
+    if (purchaseInFlight.current || attemptRef.current || !storeEnabled || !product.available || product.stock < 1) return;
+    checkoutReview.request({source: 'keyshop', method, plan: product.plan}, (_draft, review) => buy(product, method, review.review_token));
+  };
+
+  const openOrder = useCallback(async (order: NetflixOrder) => {
     setError('');
     setDetailRetryId(null);
     selectedId.current = order.id;
@@ -270,18 +370,16 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
     setSelected(order);
     try {
       const detail = await loadSelected(order.id, generation);
-      if (detail) trackPayment(activePayment(detail), order.id);
+      if (detail) trackPayment(activePayment(detail), order.id, orderProduct(detail));
     }
     catch {if (generation === selectionGeneration.current) setError('Không tải được thông tin đơn hàng.');}
-  };
+  }, [loadSelected, trackPayment]);
 
-  const copyKey = async () => {
-    if (!selected?.key) return;
-    try {
-      await navigator.clipboard.writeText(selected.key);
-      setCopied(true); window.setTimeout(() => setCopied(false), 1800);
-    } catch { setError('Trình duyệt chưa cho phép sao chép. Hãy chọn và sao chép key thủ công.'); }
-  };
+  useEffect(() => {
+    if (!detailOnly || !detailOrder) return;
+    void openOrder(detailOrder);
+    return () => {selectedId.current = null; selectionGeneration.current++; trackPayment(null);};
+  }, [detailOnly, detailOrder?.id, openOrder]);
 
   const cancelPayment = async () => {
     if (!payment) return;
@@ -295,84 +393,97 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged }) => {
     }
   };
 
+  // Supplier records and purchase arguments stay unchanged. Scope history before
+  // pagination on the server; keep pending payment/retry state when changing views.
+  const visibleProducts = productType ? products.filter((product) => product.product === productType) : products;
+  const isLocketUpgrade = productType === 'locket';
+  const sectionName = isLocketUpgrade ? 'Locket Gold' : productType === 'netflix' ? 'Netflix' : 'Netflix & Locket Gold';
+  const visibleOrders = historyScope === productType ? orders.filter((order) => inSection(order, productType)) : [];
+  const visibleTotal = historyScope === productType ? total : 0;
+  const visiblePage = historyScope === productType ? page : 0;
+  const reload = () => {
+    setLoading(true);
+    const id = selectedId.current;
+    void Promise.all([refresh(), id ? loadSelected(id, selectionGeneration.current) : Promise.resolve()])
+      .catch(() => setError('Không thể tải lại danh mục.')).finally(() => setLoading(false));
+  };
+
   return <div className="space-y-6">
+    {!embedded && !historyOnly && !detailOnly && <>
     <section className="overflow-hidden rounded-3xl border border-red-500/20 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950 p-5 text-white sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-2xl">
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-red-300/20 bg-red-500/10 px-3 py-1 text-[11px] font-bold text-red-200"><Tv className="h-3.5 w-3.5" /> CỬA HÀNG KEY RIÊNG</div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Netflix</h1>
-          <p className="mt-2 text-sm leading-6 text-zinc-300">Chọn gói Netflix, thanh toán bằng Coin hoặc VietQR. Mỗi đơn giao một key để bạn tự nhập tại trang kích hoạt.</p>
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-red-300/20 bg-red-500/10 px-3 py-1 text-[11px] font-bold text-red-200"><Tv className="h-3.5 w-3.5" /> {isLocketUpgrade ? 'NÂNG CẤP LOCKET GOLD' : 'CỬA HÀNG KEY RIÊNG'}</div>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">{sectionName}</h1>
+          <p className="mt-2 text-sm leading-6 text-zinc-300">{isLocketUpgrade ? 'Chọn gói nâng cấp Locket Gold và thanh toán bằng Coin hoặc VietQR. Mở chi tiết đơn để tiếp tục kích hoạt theo hướng dẫn.' : `Mua gói ${productType ? sectionName : 'Netflix hoặc Locket Gold'} bằng Coin hoặc VietQR. Mở chi tiết đơn để nhận mã và làm theo hướng dẫn kích hoạt.`}</p>
         </div>
-        <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-zinc-200"><ShieldCheck className="h-4 w-4 text-emerald-300" /> Key được mã hóa khi lưu</div>
+        <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-zinc-200"><ShieldCheck className="h-4 w-4 text-emerald-300" /> Hướng dẫn sử dụng trong chi tiết đơn</div>
       </div>
     </section>
 
     <section className="rounded-2xl border border-zinc-200 bg-white/80 p-4 dark:border-zinc-800 dark:bg-zinc-900/60 sm:p-5">
-      <h2 className="text-base font-extrabold">Cách mua và kiểm tra key</h2>
+      <h2 className="text-base font-extrabold">{isLocketUpgrade ? 'Cách nâng cấp Locket Gold' : 'Cách mua và kiểm tra key'}</h2>
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         <article className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-950/60">
           <p className="text-xs font-extrabold text-red-600">Bước 1 · Chọn gói</p>
-          <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">Chọn thời hạn Netflix rồi thanh toán bằng Coin hoặc VietQR. Mỗi đơn gồm một key.</p>
+          <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">{isLocketUpgrade ? 'Chọn thời hạn, xem lại thông tin gói rồi xác nhận thanh toán bằng Coin hoặc VietQR.' : 'Chọn sản phẩm và thời hạn rồi thanh toán bằng Coin hoặc VietQR. Mỗi đơn gồm một key.'}</p>
         </article>
         <article className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-950/60">
-          <p className="text-xs font-extrabold text-red-600">Bước 2 · Nhận key</p>
-          <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">Theo dõi trạng thái trong lịch sử đơn. Key sẽ hiện tại chi tiết đơn sau khi nhà cung cấp giao.</p>
+          <p className="text-xs font-extrabold text-red-600">{isLocketUpgrade ? 'Bước 2 · Theo dõi đơn' : 'Bước 2 · Nhận key'}</p>
+          <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">{isLocketUpgrade ? 'Sau khi thanh toán được xác nhận, mở chi tiết đơn để xem mã và hướng dẫn nâng cấp.' : 'Theo dõi trạng thái trong lịch sử đơn. Key sẽ hiện tại chi tiết đơn sau khi nhà cung cấp giao.'}</p>
         </article>
         <article className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-950/60">
-          <p className="text-xs font-extrabold text-red-600">Bước 3 · Kiểm tra key</p>
-          <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">Sao chép key, mở <a href="https://dichvuchat.com/" target="_blank" rel="noopener noreferrer" className="font-bold text-red-600 underline underline-offset-2">dichvuchat.com</a>, nhập key vào trang và làm theo hướng dẫn để kiểm tra hoặc kích hoạt.</p>
+          <p className="text-xs font-extrabold text-red-600">{isLocketUpgrade ? 'Bước 3 · Kích hoạt Locket Gold' : 'Bước 3 · Kiểm tra key'}</p>
+          <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">{isLocketUpgrade ? 'Sau khi nhận mã, mở chi tiết đơn rồi chọn “Kích hoạt Locket Gold”. Mã sẽ được điền sẵn trên dichvuchat. Nút “Xem hướng dẫn” có ảnh cách nhập tài khoản và các bước tiếp theo.' : <>Nhấn nút kích hoạt trong chi tiết đơn hoặc sao chép key và mở <a href="https://dichvuchat.com/" target="_blank" rel="noopener noreferrer" className="font-bold text-red-600 underline underline-offset-2">dichvuchat.com</a>, nhập key vào trang và làm theo hướng dẫn để kiểm tra hoặc kích hoạt.</>}</p>
         </article>
       </div>
     </section>
 
+    </>}
     {message && <p role="status" className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
     {error && <p role="alert" className="rounded-2xl border border-rose-500/20 bg-rose-500/5 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
-    {pendingAttempt && <div className="rounded-2xl border border-amber-500/25 p-4 text-sm"><p>Chưa xác định được kết quả lần mua trước. Hãy kiểm tra lại giao dịch đó trước khi mua thêm.</p><button type="button" disabled={!!busyPlan} onClick={() => void buy(pendingAttempt.product, pendingAttempt.method)} className="mt-3 rounded-xl bg-amber-500 px-4 py-2 font-bold text-zinc-950 disabled:opacity-50">Thử lại đơn đang chờ xác nhận</button></div>}
+    <PurchaseReviewDialog controller={checkoutReview} />
+    {pendingAttempt && <div className="rounded-2xl border border-amber-500/25 p-4 text-sm"><p>Chưa xác định được kết quả lần mua trước. Hãy kiểm tra lại giao dịch đó trước khi mua thêm.</p><button type="button" disabled={!!busyPlan} onClick={() => void buy(pendingAttempt.product, pendingAttempt.method, pendingAttempt.reviewToken).catch(() => {})} className="seasonal-action mt-3 rounded-xl bg-amber-500 px-4 py-2 font-bold text-zinc-950 disabled:opacity-50">Thử lại đơn đang chờ xác nhận</button></div>}
 
-    {payment && paymentTimeLeft !== null && paymentTimeLeft > 0 && <section className="grid gap-5 rounded-3xl border border-amber-500/25 bg-amber-50/70 p-5 dark:bg-amber-950/15 sm:grid-cols-[200px_1fr]">
-      {payment.qr_url && <img src={payment.qr_url} alt="Mã VietQR thanh toán đơn Netflix" className="mx-auto w-48 rounded-2xl bg-white p-2" />}
+    {payment && (!productType || paymentScope === productType) && paymentTimeLeft !== null && paymentTimeLeft > 0 && <section className="grid gap-5 rounded-3xl border border-amber-500/25 bg-amber-50/70 p-5 dark:bg-amber-950/15 sm:grid-cols-[200px_1fr]">
+      {payment.qr_url && <img src={payment.qr_url} alt={isLocketUpgrade ? 'Mã VietQR nâng cấp Locket Gold' : 'Mã VietQR thanh toán đơn key'} className="mx-auto w-48 rounded-2xl bg-white p-2" />}
       <div className="space-y-3 text-sm">
         <h2 className="text-lg font-bold">Thanh toán VietQR</h2>
         <p>Số tiền: <strong>{money(payment.amount_vnd)}</strong></p>
         <p>Nội dung chuyển khoản: <code className="rounded bg-white px-2 py-1 font-bold text-zinc-900 dark:bg-zinc-900 dark:text-white">{payment.transfer_code}</code></p>
         <p className="text-xs text-amber-800 dark:text-amber-300">Mã hết hạn sau <strong>{Math.floor(paymentTimeLeft / 60)}:{String(paymentTimeLeft % 60).padStart(2, '0')}</strong>.</p>
-        <p className="text-xs text-zinc-600 dark:text-zinc-400">Trang sẽ tự kiểm tra thanh toán. Sau khi xác nhận, key sẽ xuất hiện trong lịch sử đơn.</p>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">{isLocketUpgrade ? 'Trang sẽ tự kiểm tra thanh toán. Sau khi xác nhận và bàn giao, mở chi tiết đơn để tiếp tục nâng cấp Locket Gold.' : 'Trang sẽ tự kiểm tra thanh toán. Sau khi xác nhận, key sẽ xuất hiện trong lịch sử đơn.'}</p>
         {payment.status === 'pending' && <button type="button" onClick={() => void cancelPayment()} className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold hover:bg-white dark:border-zinc-700 dark:hover:bg-zinc-900">Hủy yêu cầu</button>}
       </div>
     </section>}
 
-    {selected && <section className="rounded-3xl border border-emerald-500/25 bg-emerald-50/70 p-5 dark:bg-emerald-950/15">
+    {selected && inSection(selected, productType) && <section ref={resultAnchor} className="rounded-3xl border border-emerald-500/25 bg-emerald-50/70 p-5 dark:bg-emerald-950/15">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{statusLabel[selected.status] || selected.status}</p><h2 className="mt-1 text-lg font-bold">{selected.plan_name_snapshot}</h2><p className="mt-1 text-xs text-zinc-500">Mã đơn {selected.order_code}</p></div>
-        <button type="button" onClick={() => {selectedId.current = null; selectionGeneration.current++; setSelected(null); setDetailRetryId(null);}} className="text-xs font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-white">Đóng</button>
+        <div><p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{orderProduct(selected) === 'locket' && selected.status === 'completed' ? 'Đã giao mã' : statusLabel[selected.status] || selected.status}</p><h2 className="mt-1 text-lg font-bold">{selected.plan_name_snapshot}</h2><p className="mt-1 text-xs text-zinc-500">Mã đơn {selected.order_code}</p></div>
+        <button type="button" onClick={() => {selectedId.current = null; selectionGeneration.current++; setSelected(null); setDetailRetryId(null); onCloseDetail?.();}} className="text-xs font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-white">Đóng</button>
       </div>
-      {selected.key ? <div className="mt-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/20 bg-white p-3 dark:bg-zinc-900"><code className="min-w-0 flex-1 break-all text-sm font-bold tracking-wide">{selected.key}</code><button type="button" onClick={() => void copyKey()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700">{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Đã sao chép' : 'Sao chép key'}</button></div>
-        <a href={selected.activation_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700">Mở trang nhập key <ExternalLink className="h-4 w-4" /></a>
-        <p className="text-xs text-zinc-600 dark:text-zinc-400">Sao chép key, mở dichvuchat.com và nhập vào trang để kiểm tra hoặc kích hoạt theo hướng dẫn ở đó. Key không được gắn vào đường dẫn.</p>
-      </div> : <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-300">{['cancelled', 'refunded', 'refund_pending', 'failed'].includes(selected.status) ? `Trạng thái đơn: ${statusLabel[selected.status]}.` : 'Đơn đang được xử lý. Bạn có thể để trang mở, hệ thống sẽ tự cập nhật trạng thái.'}</p>}
+      {selected.status === 'completed' && selected.key ? <KeyDeliveryActions key={selected.id} order={selected} /> : <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-300">{['cancelled', 'refunded', 'refund_pending', 'failed'].includes(selected.status) ? `Trạng thái đơn: ${statusLabel[selected.status]}.` : 'Đơn đang được xử lý. Bạn có thể để trang mở, hệ thống sẽ tự cập nhật trạng thái.'}</p>}
     </section>}
 
-    <section className="space-y-3">
-      <div className="flex items-end justify-between gap-3"><div><h2 className="text-lg font-extrabold">Chọn gói Netflix</h2><p className="mt-1 text-xs text-zinc-500">Giá bán và tồn kho được quản lý riêng cho cửa hàng Netflix.</p></div><button type="button" onClick={() => {setLoading(true); const id = selectedId.current; void Promise.all([refresh(), id ? loadSelected(id, selectionGeneration.current) : Promise.resolve()]).catch(() => setError('Không thể tải lại danh mục.')).finally(() => setLoading(false));}} aria-label="Làm mới danh mục" className="rounded-xl border border-zinc-200 p-2 text-zinc-500 hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-white"><RefreshCw className="h-4 w-4" /></button></div>
-      {loading ? <div className="flex items-center gap-2 py-10 text-sm text-zinc-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Đang tải gói...</div> : products.length === 0 ? <div className="rounded-2xl border border-dashed border-zinc-300 p-7 text-center text-sm text-zinc-500 dark:border-zinc-700">{!storeEnabled ? 'Cửa hàng Netflix đang tạm đóng. Vui lòng quay lại sau.' : 'Hiện chưa có gói Netflix đang mở bán hoặc kho đã hết. Vui lòng quay lại sau.'}</div> : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {products.map((product) => <article key={product.plan} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
-          <div className="flex items-start justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wide text-red-600 dark:text-red-400">Netflix</p><h3 className="mt-1 font-bold">{product.name}</h3></div><span className="rounded-full bg-zinc-100 px-2 py-1 text-[10px] text-zinc-500 dark:bg-zinc-800">Còn {product.stock}</span></div>
-          <p className="mt-3 text-2xl font-black">{money(product.price)}</p>
-          <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" disabled={!!busyPlan || !!pendingAttempt} onClick={() => void buy(product, 'coin')} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-extrabold text-zinc-950 disabled:opacity-50">{busyPlan === product.plan ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}Mua bằng Coin</button><button type="button" disabled={!!busyPlan || !!pendingAttempt} onClick={() => void buy(product, 'qr')} className="min-h-11 rounded-xl border border-zinc-300 px-3 text-xs font-bold hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800">VietQR</button></div>
-        </article>)}
+    {!historyOnly && !detailOnly && <div ref={productsAnchor} className="empty:hidden" />}
+    {!historyOnly && !detailOnly && (renderCatalog ? renderCatalog({products: visibleProducts, loading, enabled: storeEnabled, busyPlan,
+      disabled: !!busyPlan || !!pendingAttempt || checkoutReview.open, onBuy: requestPurchase, onReload: reload}) : <section className="space-y-3">
+      <div className="flex items-end justify-between gap-3"><div><h2 className="text-lg font-extrabold">{productType ? `Chọn gói ${sectionName}` : 'Chọn gói dịch vụ'}</h2><p className="mt-1 text-xs text-zinc-500">Xem thời hạn, giá và số lượng còn lại của từng gói.</p></div><button type="button" onClick={reload} aria-label="Làm mới danh mục" className="rounded-xl border border-zinc-200 p-2 text-zinc-500 hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-white"><RefreshCw className="h-4 w-4" /></button></div>
+      {loading ? <div className="flex items-center gap-2 py-10 text-sm text-zinc-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Đang tải gói...</div> : visibleProducts.length === 0 ? <div className="rounded-2xl border border-dashed border-zinc-300 p-7 text-center text-sm text-zinc-500 dark:border-zinc-700">{!storeEnabled ? 'Danh mục đang tạm đóng. Vui lòng quay lại sau.' : `Hiện chưa có gói ${productType ? sectionName : 'dịch vụ'} đang mở bán hoặc kho đã hết. Vui lòng quay lại sau.`}</div> : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {visibleProducts.map((product) => <KeyProductCard key={product.plan} product={product} busy={busyPlan === product.plan}
+          disabled={!!busyPlan || !!pendingAttempt || checkoutReview.open || !storeEnabled || !product.available || product.stock < 1} onBuy={requestPurchase} />)}
       </div>}
-    </section>
+    </section>)}
 
-    <section className="space-y-3">
-      <h2 className="text-lg font-extrabold">Lịch sử đơn Netflix</h2>
-      {orders.length === 0 ? <p className="rounded-2xl bg-zinc-100/70 p-4 text-sm text-zinc-500 dark:bg-zinc-900">Đơn mua key sẽ hiển thị ở đây.</p> : <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800">
-        {orders.map((order) => <button key={order.id} type="button" onClick={() => void openOrder(order)} className="flex w-full items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3 text-left last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/70"><span className="min-w-0"><span className="block truncate text-sm font-bold">{order.plan_name_snapshot}</span><span className="mt-1 block text-[11px] text-zinc-500">{order.order_code} · {new Date(order.created_at * 1000).toLocaleString('vi-VN')}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-bold">{statusLabel[order.status]}</span><span className="text-[11px] text-zinc-500">{money(order.amount_vnd)}</span></span></button>)}
+    {!detailOnly && (onGoToOrders && !historyOnly ? <button type="button" onClick={onGoToOrders} className="inline-flex min-h-11 items-center rounded-xl border border-zinc-200 px-4 py-2 text-sm font-bold text-amber-700 hover:bg-amber-50 dark:border-zinc-800 dark:text-amber-400 dark:hover:bg-zinc-900">Xem tất cả đơn hàng</button> : <section className="space-y-3">
+      <h2 className="text-lg font-extrabold">{productType ? `Lịch sử đơn ${sectionName}` : 'Lịch sử đơn key'}</h2>
+      {loading ? <p className="py-4 text-sm text-zinc-500">Đang tải lịch sử đơn...</p> : visibleOrders.length === 0 ? <p className="rounded-2xl bg-zinc-100/70 p-4 text-sm text-zinc-500 dark:bg-zinc-900">{productType ? `Chưa có đơn ${sectionName}.` : 'Đơn mua key sẽ hiển thị ở đây.'}</p> : <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800">
+        {visibleOrders.map((order) => <button key={order.id} type="button" onClick={() => void openOrder(order)} className="flex w-full items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3 text-left last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/70"><span className="min-w-0"><span className="block truncate text-sm font-bold">{order.plan_name_snapshot}</span><span className="mt-1 block text-[11px] text-zinc-500">{order.order_code} · {new Date(order.created_at * 1000).toLocaleString('vi-VN')}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-bold">{statusLabel[order.status]}</span><span className="text-[11px] text-zinc-500">{money(order.amount_vnd)}</span></span></button>)}
       </div>}
-      <nav aria-label="Phân trang đơn Netflix" className="flex items-center justify-between gap-3 text-xs">
-        <span>Trang {page + 1}/{Math.max(1, Math.ceil(total / PAGE_SIZE))} · {total} đơn</span>
-        <div className="flex gap-2"><button type="button" aria-label="Trang trước" disabled={page === 0} onClick={() => changePage(page - 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">Trang trước</button><button type="button" aria-label="Trang sau" disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => changePage(page + 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">Trang sau</button></div>
+      <nav aria-label="Phân trang đơn key" className="flex items-center justify-between gap-3 text-xs">
+        <span>Trang {visiblePage + 1}/{Math.max(1, Math.ceil(visibleTotal / PAGE_SIZE))} · {visibleTotal} đơn</span>
+        <div className="flex gap-2"><button type="button" aria-label="Trang trước" disabled={visiblePage === 0} onClick={() => changePage(visiblePage - 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">Trang trước</button><button type="button" aria-label="Trang sau" disabled={(visiblePage + 1) * PAGE_SIZE >= visibleTotal} onClick={() => changePage(visiblePage + 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">Trang sau</button></div>
       </nav>
-    </section>
+    </section>)}
   </div>;
 };

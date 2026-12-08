@@ -1,4 +1,8 @@
-"""Spotify behavior exercised through the existing authenticated payment APIs."""
+"""Historical Spotify behavior. New-sale gates are tested in test_locket_pro.
+
+Fixture helpers bypass retirement ONLY while simulating purchases committed
+before retirement; reads, settlement, replay, completion and refunds stay real.
+"""
 import time
 import os
 import unittest
@@ -21,14 +25,26 @@ class SpotifyFlowsTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         flows.FulfillmentFlowsTestCase.setUpClass.__func__(cls)
-        cls.spotify_plan = db.create_plan(
+        cls.spotify_plan = cls.historical_plan(
             name="Spotify Premium", slug="spotify-test", price_vnd=20000,
             service_type="spotify", supported_platforms="all",
         )
 
+    @staticmethod
+    def historical_plan(**kwargs):
+        with patch.object(db, 'is_retired_plan', return_value=False):
+            return db.create_plan(**kwargs)
+
+    def historical_post(self, path, **kwargs):
+        # Reconstruct pre-retirement purchases; never bypass renew/read/admin.
+        if path in ('/api/spotify/orders/coin', '/api/spotify/payments'):
+            with patch.object(db, 'is_retired_plan', return_value=False):
+                return self.client.post(path, **kwargs)
+        return self.client.post(path, **kwargs)
+
     def purchase(self, **extra):
         self._credit()
-        return self.client.post('/api/spotify/orders/coin', headers=self.headers, json={
+        return self.historical_post('/api/spotify/orders/coin', headers=self.headers, json={
             'plan_id': self.spotify_plan, 'platform': 'ios',
             'spotify_uid': 'https://open.spotify.com/user/listener?si=example',
             **{('spotify_uid' if k == 'username' else k): v for k, v in extra.items()},
@@ -49,16 +65,13 @@ class SpotifyFlowsTestCase(unittest.TestCase):
         self.assertAlmostEqual(order['auto_complete_at'] - order['paid_at'], 3600)
         self.assertIsNone(order['queue_client_id'])
 
-    def test_admin_can_create_a_spotify_plan_without_locket_fulfillment(self):
+    def test_admin_cannot_create_retired_spotify_plan(self):
         response = self.client.post('/api/admin/plans', headers=self.admin_headers, json={
             'name': 'Spotify Admin Plan', 'slug': 'spotify-admin-plan', 'service_type': 'spotify',
             'price_vnd': 20000, 'duration_days': 30, 'supported_platforms': 'all',
         })
-        self.assertEqual(response.status_code, 201, response.get_json())
-        plan = response.get_json()['plan']
-        self.assertEqual(plan['service_type'], 'spotify')
-        self.assertEqual(plan['ios_fulfillment_mode'], 'manual_contact')
-        self.assertEqual(plan['android_fulfillment_mode'], 'manual_contact')
+        self.assertEqual(response.status_code, 400, response.get_json())
+        self.assertEqual(response.get_json()['msg'], 'module_retired')
 
     def test_spotify_rejects_bad_links_and_invalid_optional_contacts(self):
         for identity in ('https://evil.test/user/a', 'https://open.spotify.com/playlist/abc',
@@ -117,7 +130,7 @@ class SpotifyFlowsTestCase(unittest.TestCase):
             complete_due_orders(now=order['auto_complete_at'] + 5)
             self.assertEqual(db.get_activation_order_by_id(order_id)['handled_at'], completed['handled_at'])
         finally:
-            db.update_plan(self.spotify_plan, service_type='spotify')
+            db.get_conn().execute("UPDATE plans SET service_type='spotify' WHERE id=?", (self.spotify_plan,))
 
     def test_admin_can_complete_early_and_terminal_orders_are_excluded(self):
         from locket.spotify_service import complete_due_orders
@@ -135,7 +148,7 @@ class SpotifyFlowsTestCase(unittest.TestCase):
 
     def test_qr_clock_starts_on_confirmation_and_replay_does_not_reset_it(self):
         from locket.spotify_service import complete_due_orders
-        response = self.client.post('/api/spotify/payments', headers=self.headers, json={
+        response = self.historical_post('/api/spotify/payments', headers=self.headers, json={
             'plan_id': self.spotify_plan, 'spotify_uid': 'spotify:user:listener',
             'idempotency_key': 'spotify-qr-clock',
         })
@@ -187,13 +200,13 @@ class SpotifyFlowsTestCase(unittest.TestCase):
                 'plan_id': self.spotify_plan, 'platform': 'ios', 'username': 'listener'})
             self.assertEqual(response.status_code, 400)
             self.assertEqual(response.get_json()['error'], 'wrong_service')
-        response = self.client.post('/api/spotify/orders/coin', headers=self.headers,
+        response = self.historical_post('/api/spotify/orders/coin', headers=self.headers,
             json={'plan_id': self.auto_plan, 'spotify_uid': 'listener'})
         self.assertEqual(response.status_code, 400)
 
     def test_catalogs_and_order_detail_are_service_fenced(self):
         spotify = self.client.get('/api/spotify/plans').get_json()
-        self.assertEqual([p['id'] for p in spotify['plans'] if p['id'] == self.spotify_plan], [self.spotify_plan])
+        self.assertEqual([p['id'] for p in spotify['plans'] if p['id'] == self.spotify_plan], [])
         legacy = self.client.get('/api/plans').get_json()
         self.assertNotIn(self.spotify_plan, [p['id'] for p in legacy['plans']])
         order_id = self.purchase().get_json()['activation_order_id']
@@ -210,7 +223,7 @@ class SpotifyFlowsTestCase(unittest.TestCase):
             self.assertEqual(replay.status_code, 200)
             notify.assert_called_once_with(first.get_json()['activation_order_id'])
         with patch('locket.notifications.notify_paid_order') as notify:
-            qr = self.client.post('/api/spotify/payments', headers=self.headers, json={
+            qr = self.historical_post('/api/spotify/payments', headers=self.headers, json={
                 'plan_id': self.spotify_plan, 'spotify_uid': 'notify-qr', 'idempotency_key': 'notify-qr'}).get_json()
             notify.assert_not_called()
             payment_service.confirm_payment(qr['payment_id'], 'NOTIFY_QR_BANK', self.app)
@@ -220,22 +233,17 @@ class SpotifyFlowsTestCase(unittest.TestCase):
 
     def test_spotify_qr_replay_conflicts_renew_and_cancel(self):
         payload = {'plan_id': self.spotify_plan, 'spotify_uid': 'qr-lifecycle', 'idempotency_key': 'qr-lifecycle'}
-        first = self.client.post('/api/spotify/payments', headers=self.headers, json=payload).get_json()
-        replay = self.client.post('/api/spotify/payments', headers=self.headers, json=payload).get_json()
+        first = self.historical_post('/api/spotify/payments', headers=self.headers, json=payload).get_json()
+        replay = self.historical_post('/api/spotify/payments', headers=self.headers, json=payload).get_json()
         self.assertEqual(first['payment_id'], replay['payment_id'])
-        conflict = self.client.post('/api/spotify/payments', headers=self.headers, json={**payload, 'spotify_uid': 'different'})
+        conflict = self.historical_post('/api/spotify/payments', headers=self.headers, json={**payload, 'spotify_uid': 'different'})
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(self.client.get('/api/payments/' + first['payment_code'], headers=self.headers).status_code, 400)
         self.assertEqual(self.client.post('/api/spotify/payments/' + first['payment_code'] + '/cancel', headers=self.headers, json={}).status_code, 200)
         renewed = self.client.post('/api/spotify/payments/' + first['payment_code'] + '/renew', headers=self.headers, json={})
-        self.assertEqual(renewed.status_code, 200, renewed.get_json())
-        self.assertEqual(renewed.get_json()['activation_order_id'], first['activation_order_id'])
-        retry = self.client.post('/api/spotify/payments/' + first['payment_code'] + '/renew', headers=self.headers, json={})
-        self.assertEqual(retry.status_code, 200, retry.get_json())
-        self.assertEqual(retry.get_json()['payment_id'], renewed.get_json()['payment_id'])
-        self.assertEqual(self.client.get('/api/payments/' + first['payment_code'], headers=self.headers).status_code, 400)
-        payment_service.confirm_payment(renewed.get_json()['payment_id'], 'SPOTIFY_RENEW_BANK', self.app)
-        self.assertEqual(db.get_activation_order_by_id(first['activation_order_id'])['status'], 'processing')
+        self.assertEqual(renewed.status_code, 409, renewed.get_json())
+        self.assertEqual(renewed.get_json()['error'], 'module_retired')
+        self.assertEqual(db.get_payment_order_by_id(first['payment_id'])['status'], 'cancelled')
 
     def test_migration_moves_identity_and_corrects_only_legacy_plan_metadata(self):
         from locket.spotify.service import migrate
@@ -258,7 +266,7 @@ class SpotifyFlowsTestCase(unittest.TestCase):
         self.assertNotIn('Locket', plan['short_description'])
 
     def test_spotify_explicit_month_duration_and_custom_description(self):
-        plan_id = db.create_plan(name='Spotify 6 tháng', slug='spotify-six-months', service_type='spotify',
+        plan_id = self.historical_plan(name='Spotify 6 tháng', slug='spotify-six-months', service_type='spotify',
             duration_value=6, duration_unit='month', short_description='Custom shop description')
         plan = db.get_plan_by_id(plan_id)
         self.assertEqual(plan['duration_days'], 180)
@@ -278,12 +286,12 @@ class SpotifyFlowsTestCase(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.get_json())
             self.assertEqual(response.get_json()['activation_order_id'], first['activation_order_id'])
         finally:
-            db.update_plan(self.spotify_plan, is_active=1)
+            db.get_conn().execute('UPDATE plans SET is_active=1 WHERE id=?', (self.spotify_plan,))
 
     def test_spotify_order_and_payment_are_owner_only(self):
         order_id = self.purchase().get_json()['activation_order_id']
         self.assertEqual(self.client.get(f'/api/spotify/orders/{order_id}', headers=self.admin_headers).status_code, 404)
-        qr = self.client.post('/api/spotify/payments', headers=self.headers, json={
+        qr = self.historical_post('/api/spotify/payments', headers=self.headers, json={
             'plan_id': self.spotify_plan, 'spotify_uid': 'private-qr', 'idempotency_key': 'private-qr'}).get_json()
         self.assertEqual(self.client.get('/api/spotify/payments/' + qr['payment_code'], headers=self.admin_headers).status_code, 404)
         self.assertEqual(self.client.post('/api/spotify/payments/' + qr['payment_code'] + '/cancel', headers=self.admin_headers, json={}).status_code, 404)

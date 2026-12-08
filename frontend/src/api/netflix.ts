@@ -1,16 +1,18 @@
 import { apiClient } from './client';
-import type { NetflixOrder, NetflixPayment, NetflixProduct } from '../types/netflix';
+import type { KeyProductType, NetflixOrder, NetflixPayment, NetflixProduct } from '../types/netflix';
 
 export const fetchNetflixProducts = () => apiClient<{success: boolean; data: {products: NetflixProduct[]; currency: string; enabled: boolean}}>('/api/netflix/products', { cache: 'no-store' });
-export const fetchNetflixOrders = (limit = 30, offset = 0) => apiClient<{success: boolean; items: NetflixOrder[]; total: number; limit: number; offset: number}>(`/api/netflix/orders?limit=${limit}&offset=${offset}`, { cache: 'no-store' });
+export const fetchNetflixOrders = (limit = 30, offset = 0, productType?: KeyProductType) => apiClient<{success: boolean; items: NetflixOrder[]; total: number; limit: number; offset: number}>(`/api/netflix/orders?limit=${limit}&offset=${offset}${productType ? `&product_type=${productType}` : ''}`, { cache: 'no-store' });
 export const fetchNetflixOrder = (id: number) => apiClient<{success: boolean; order: NetflixOrder}>(`/api/netflix/orders/${id}`, { cache: 'no-store' });
-export const purchaseNetflixWithCoin = (plan: string, idempotency_key: string) => apiClient<{success: boolean; order: NetflixOrder; remaining_balance: number; idempotent: boolean}>('/api/netflix/orders/coin', { method: 'POST', body: JSON.stringify({plan, idempotency_key}) });
-export const createNetflixPayment = (plan: string, idempotency_key: string) => apiClient<{success: boolean; order: NetflixOrder; payment: NetflixPayment}>('/api/netflix/payments', { method: 'POST', body: JSON.stringify({plan, idempotency_key}) });
+export const purchaseNetflixWithCoin = (plan: string, idempotency_key: string, review_token?: string) => apiClient<{success: boolean; order: NetflixOrder; remaining_balance: number; idempotent: boolean}>('/api/netflix/orders/coin', { method: 'POST', body: JSON.stringify({plan, idempotency_key, review_token}) });
+export const createNetflixPayment = (plan: string, idempotency_key: string, review_token?: string) => apiClient<{success: boolean; order: NetflixOrder; payment: NetflixPayment}>('/api/netflix/payments', { method: 'POST', body: JSON.stringify({plan, idempotency_key, review_token}) });
 export const fetchNetflixPaymentStatus = (ref: string) => apiClient<{success: boolean; payment: {status: string}; order: NetflixOrder}>(`/api/netflix/payments/${encodeURIComponent(ref)}`, { cache: 'no-store' });
 export const cancelNetflixPayment = (ref: string) => apiClient<{success: boolean}>(`/api/netflix/payments/${encodeURIComponent(ref)}/cancel`, { method: 'POST' });
 export const renewNetflixPayment = (ref: string) => apiClient<{success: boolean; payment: NetflixPayment; order: NetflixOrder}>(`/api/netflix/payments/${encodeURIComponent(ref)}/renew`, { method: 'POST' });
 
 export interface AdminNetflixProduct {
+  product_type?: KeyProductType;
+  duration_days?: number | null;
   plan_code: string;
   display_name: string;
   months: number;
@@ -22,6 +24,8 @@ export interface AdminNetflixProduct {
 }
 
 export interface AdminNetflixOrder {
+  product_type?: KeyProductType;
+  duration_days_snapshot?: number | null;
   id: number;
   order_code: string;
   user_id: number;

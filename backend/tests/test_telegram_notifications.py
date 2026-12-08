@@ -62,6 +62,18 @@ class TelegramNotificationTestCase(unittest.TestCase):
         self.assertNotIn("VPN <Pro>", message)
         self.assertLessEqual(len(message), 4096)
 
+    def test_manual_pro_notification_preserves_profile_and_share_links(self):
+        for recipient in ('https://locket.cam/huydev204', 'https://locket.camera/links/aBc_12-Z'):
+            with self.subTest(recipient=recipient):
+                message = notifications._order_message({
+                    'id': 99, 'activation_provider_snapshot': 'manual_locket_pro',
+                    'service_type_snapshot': 'locket', 'locket_username': recipient,
+                    'plan_name_snapshot': 'Pro 4 in 1', 'fulfillment_mode_snapshot': 'manual_contact',
+                    'payment_method': 'coin', 'price_coin_snapshot': 10,
+                }, {})
+                self.assertIn(f'<b>Locket:</b> {recipient}', message)
+                self.assertNotIn(f'@{recipient}', message)
+
     def test_spotify_message_uses_its_identity_and_never_locket_label(self):
         message = notifications._order_message({
             'id': 99, 'service_type_snapshot': 'spotify', 'spotify_uid': 'listener',

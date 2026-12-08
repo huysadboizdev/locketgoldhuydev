@@ -1,8 +1,9 @@
-import React, { useEffect, useId } from 'react';
+import React, { useEffect, useId, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useOverlay, type OverlayKind } from '../../context/OverlayContext';
+import { useSeasonal } from '../../features/seasonal/SeasonalProvider';
 
 interface ModalPortalProps {
   isOpen: boolean;
@@ -32,13 +33,14 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
   ariaDescribedBy,
 }) => {
   const reactId = useId();
+  const { season } = useSeasonal();
   const layerId = `overlay-${reactId}`;
   const { registerLayer, unregisterLayer, getLayerIndex, isTopLayer } = useOverlay();
   const topmost = isTopLayer(layerId);
-  const containerRef = useFocusTrap<HTMLDivElement>(isOpen && topmost);
+  const containerRef = useFocusTrap<HTMLDivElement>(isOpen && topmost, isOpen);
   useScrollLock(isOpen);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen) {
       unregisterLayer(layerId);
       return;
@@ -70,6 +72,8 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
         paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
       }}
       data-overlay-kind={layerKind}
+      data-season={season || undefined}
+      data-effects="off"
       data-overlay-top={topmost ? 'true' : 'false'}
     >
       {dismissible ? (

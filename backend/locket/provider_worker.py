@@ -72,8 +72,8 @@ class ProviderWorker:
         return any(t.is_alive() for t in self._threads)
 
     def start(self):
-        if not _env_flag("LUNAKEY_WORKER_ENABLED", "1"):
-            logger.info("LunaKey provider worker disabled by LUNAKEY_WORKER_ENABLED")
+        if not lunakey.is_enabled() or not _env_flag("LUNAKEY_WORKER_ENABLED", "1"):
+            logger.info("LunaKey provider worker disabled by environment")
             return False
         if self.running:
             return True
@@ -112,6 +112,8 @@ class ProviderWorker:
 
     def tick(self, owner):
         """Run one maintenance + claim + process cycle. Returns True if a job ran."""
+        if not lunakey.is_enabled():
+            return False
         self._maintenance()
         if lunakey_service.is_provider_paused():
             return False

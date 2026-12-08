@@ -69,6 +69,14 @@ python wsgi.py
 - API lắng nghe tại: `http://127.0.0.1:5001`
 - Admin Dashboard: `http://127.0.0.1:5001/admin/`
 
+Nếu Vite đang chạy nhưng báo `ECONNREFUSED 127.0.0.1:5001`, chạy từ thư mục gốc:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_backend.ps1
+```
+
+Lệnh này chạy Flask độc lập với cửa sổ gọi lệnh, kiểm tra cả API lời chào và giữ log tại `backend/storage/dev-runtime/`. Backend đang hoạt động đúng sẽ được dùng lại. Lệnh không tự bật popup hay đổi cấu hình. Khi cần dừng backend đã chạy độc lập, đọc `ProcessId` trong `backend/storage/dev-runtime/backend-process.json` rồi dùng `taskkill /F /T /PID <ProcessId>`.
+
 ---
 
 ### 3. Cách chạy Frontend riêng biệt

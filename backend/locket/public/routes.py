@@ -18,6 +18,15 @@ from ..user_auth import validate_csrf
 from . import bp
 
 
+@bp.route('/api/me/login-notice', methods=['GET'])
+@access_required
+def login_notice_for_user():
+    from .. import login_notices
+    response=jsonify(login_notices.resolve_notice(site_settings.get_login_notice(),dict(g.current_user)))
+    response.headers['Cache-Control']='no-store'
+    return response
+
+
 # --- Gold check cache (in-memory, 5-minute TTL) ---
 # Reduces load on RevenueCat API and prevents rate limiting / transient failures
 # from blocking legitimate new-user purchases. This is a backend performance
@@ -143,7 +152,14 @@ def _validate_fulfillment_payload(plan, platform, body):
     username = str(body.get("username") or body.get("target_username") or "").strip()
     zalo = None
     facebook = None
-    if plan.get("activation_provider") == "manual_locket" and not username:
+    if plan.get("activation_provider") == "manual_locket_pro":
+        from ..manual_locket_service import ManualLookupError, normalize_pro_recipient
+        try:
+            username = normalize_pro_recipient(body.get("username") or body.get("target_username"))
+        except ManualLookupError as exc:
+            return None, None, None, None, (jsonify(success=False,
+                error=exc.code, msg=exc.message), exc.http_status)
+    if plan.get("activation_provider") in ("manual_locket", "manual_locket_pro") and not username:
         return None, None, None, None, (jsonify({
             "success": False, "error": "username_required",
             "msg": "Vui lòng nhập tài khoản Locket.",
@@ -175,7 +191,7 @@ def _validate_fulfillment_payload(plan, platform, body):
                 return None, None, None, None, (jsonify({"success": False,
                     "error": "invalid_contact_facebook", "msg": "Link Facebook không hợp lệ."}), 400)
     elif mode == "manual_contact":
-        either_contact = plan.get("activation_provider") == "manual_locket"
+        either_contact = plan.get("activation_provider") in ("manual_locket", "manual_locket_pro")
         has_zalo = bool(str(body.get("contact_zalo") or "").strip())
         has_facebook = bool(str(body.get("contact_facebook") or "").strip())
         if either_contact and not (has_zalo or has_facebook):
@@ -202,39 +218,37 @@ def _validate_fulfillment_payload(plan, platform, body):
     return mode, username, zalo, facebook, None
 
 
-def _resolve_lunakey_purchase(plan, body, user_id):
-    """Validate a LunaKey purchase against the server-side lookup confirmation.
+def _resolve_lunakey_purchase(plan, body, user_id, *, read_only=False):
+    """Prepare provider recipient metadata using its server-side input policy.
 
-    Returns ``(meta, error_response)``. The UID/username always come from the
-    server-stored confirmation, never from the request body.
+    Returns ``(meta, error_response)``. Pro retains locally validated recipient
+    info without a UID; other providers use a server-stored confirmation.
     """
+    # Pro is fulfilled by an operator using customer-supplied recipient info.
+    # Old optional lookup tokens must not replace the reviewed recipient or
+    # turn lookup availability/subscription status into a purchase prerequisite.
+    if plan.get("activation_provider") == "manual_locket_pro":
+        from ..manual_locket_service import ManualLookupError, normalize_pro_recipient
+        try:
+            recipient = normalize_pro_recipient(body.get("username") or body.get("target_username"))
+        except ManualLookupError as exc:
+            return None, (jsonify(success=False, error=exc.code, msg=exc.message), exc.http_status)
+        return {"provider": "manual_locket_pro", "category": None,
+            "warranty_months": plan.get("warranty_months"),
+            "warranty_policy": plan.get("warranty_policy"), "uid": None,
+            "username": recipient, "profile_json": json.dumps({"recipient": recipient}, ensure_ascii=False)}, None
+
     from .. import lunakey_service
     from ..providers import lunakey as lunakey_client
 
-    issues = lunakey_service.plan_readiness(plan)
-    if issues:
-        if "api_key_missing" in issues:
-            code, status = "provider_not_configured", 503
-        elif "provider_paused" in issues:
-            code, status = "provider_paused", 503
-        elif "provider_disabled" in issues:
-            code, status = "provider_disabled", 503
-        elif "provider_category_unsupported" in issues:
-            # Plan is misconfigured (e.g. an unconfirmed category). Fail before
-            # any payment; the customer must pick a correctly configured plan.
-            code, status = "provider_category_unsupported", 409
-        elif "provider_category_missing" in issues:
-            code, status = "provider_category_missing", 409
-        else:
-            code, status = "plan_not_configured", 503
-        return None, (jsonify({
-            "success": False,
-            "error": code,
-            "msg": lunakey_client.public_message(code),
-        }), status)
+    readiness_error = lunakey_service.purchase_readiness_error(plan)
+    if readiness_error:
+        code, status, message = readiness_error
+        return None, (jsonify(success=False, error=code, msg=message), status)
 
     token = str(body.get("lookup_token") or "").strip()
-    confirmation = lunakey_service.consume_confirmation(user_id, plan["id"], token)
+    confirmation = (lunakey_service.read_confirmation if read_only else lunakey_service.consume_confirmation)(
+        user_id, plan["id"], token)
     if not confirmation:
         return None, (jsonify({
             "success": False,
@@ -252,6 +266,10 @@ def _resolve_lunakey_purchase(plan, body, user_id):
         }), 409)
 
     has_gold = profile.get("has_gold")
+    if plan.get("activation_provider") in ("manual_locket", "manual_locket_pro") and type(has_gold) is not bool:
+        from ..manual_locket_service import GOLD_UNAVAILABLE_MESSAGE
+        return None, (jsonify({"success": False, "error": "gold_check_unavailable",
+                               "msg": GOLD_UNAVAILABLE_MESSAGE}), 409)
     allow_existing = bool(plan.get("allow_existing_gold"))
     if has_gold is not False and not allow_existing:
         # Policy for accounts that already hold Gold is not confirmed for this
@@ -315,7 +333,9 @@ def _lunakey_duplicate_error(meta):
     idempotent retry can still return the original order."""
     if not meta:
         return None
-    in_flight, _order = db.has_in_flight_order_for_locket_username(meta.get("username"))
+    duplicate_check = (db.has_in_flight_order_for_pro_recipient if meta.get("provider") == "manual_locket_pro"
+                       else db.has_in_flight_order_for_locket_username)
+    in_flight, _order = duplicate_check(meta.get("username"))
     if in_flight:
         return jsonify({
             "success": False,
@@ -590,7 +610,7 @@ def mobileconfig_create_ticket():
                 "error": "platform_mismatch",
                 "msg": "Cấu hình DNS chỉ áp dụng cho thiết bị iOS.",
             }), 403
-        if act_order.get("activation_provider_snapshot") == "manual_locket":
+        if act_order.get("activation_provider_snapshot") in ("manual_locket", "manual_locket_pro"):
             return jsonify({
                 "success": False, "error": "manual_dns_delivery",
                 "msg": "Admin sẽ gửi DNS trực tiếp qua thông tin liên hệ của bạn.",
@@ -1155,6 +1175,7 @@ def list_plans():
 
 # ---- LunaKey Provider Lookup ----
 
+@bp.route("/api/locket/lookup", methods=["POST"])
 @bp.route("/api/lunakey/lookup", methods=["POST"])
 @access_required
 def lunakey_lookup():
@@ -1191,7 +1212,7 @@ def lunakey_lookup():
     plan = db.get_plan_by_id(plan_id, public=False)
     if not plan or not plan.get("is_active"):
         return jsonify({"success": False, "error": "plan_unavailable", "msg": "Gói dịch vụ không khả dụng."}), 400
-    if (plan.get("activation_provider") or "legacy_locket") not in ("lunakey", "manual_locket"):
+    if (plan.get("activation_provider") or "legacy_locket") not in ("lunakey", "manual_locket", "manual_locket_pro"):
         return jsonify({"success": False, "error": "invalid_provider", "msg": "Gói này không dùng nguồn LunaKey."}), 400
 
     try:
@@ -1432,6 +1453,40 @@ def create_topup_payment():
     })
 
 
+def _plan_payment_replay(user_id, plan_id, platform, coupon_code, idempotency_key, request_fingerprint, *, body=None):
+    """Resolve QR replay both before validation and after acquiring the write lock."""
+    if not idempotency_key:
+        return None
+    existing = db.get_payment_order_by_idempotency(user_id, idempotency_key)
+    if not existing:
+        return None
+    act_row = db.get_conn().execute(
+        "SELECT * FROM activation_orders WHERE payment_order_id=? ORDER BY id DESC LIMIT 1",
+        (existing["id"],)).fetchone()
+    if act_row is not None and body is not None:
+        # Provider is a server policy field, not part of the client's payload.
+        # Compare against the original provider when an operator edits a plan.
+        request_fingerprint = _request_fingerprint(plan_id, platform,
+            act_row["activation_provider_snapshot"] or "legacy_locket",
+            str(body.get("username") or body.get("target_username") or "").strip(),
+            str(body.get("contact_zalo") or ""), str(body.get("contact_facebook") or ""), coupon_code)
+    if (existing["purpose"] != "plan_purchase" or existing["plan_id"] != plan_id
+            or (existing.get("coupon_code_snapshot") or "") != coupon_code
+            or act_row is None or act_row["user_id"] != user_id or act_row["platform"] != platform
+            or not _fingerprint_matches(act_row, request_fingerprint)):
+        return jsonify(success=False, error="idempotency_conflict",
+                       msg="Khóa xử lý trùng lặp nhưng nội dung yêu cầu khác nhau."), 409
+    now = time.time()
+    transfer_code = existing.get("transfer_code") or existing["payment_code"]
+    qr_url = existing.get("qr_payload") or payment_service.build_vietqr_url(existing["amount_vnd"], transfer_code)
+    return jsonify(success=True, payment_id=existing["id"], payment_code=existing["payment_code"],
+        payment_ref=existing["payment_code"], transfer_code=transfer_code, activation_order_id=act_row["id"],
+        fulfillment_mode=act_row["fulfillment_mode_snapshot"], purpose="plan_purchase", amount_vnd=existing["amount_vnd"],
+        coin_amount=existing["coin_amount"], qr_url=qr_url, status=existing["status"], created_at=existing["created_at"],
+        expires_at=existing["expires_at"], expires_in=max(0, int(existing["expires_at"] - now)), server_time=now,
+        bank_config=payment_service.get_bank_config())
+
+
 @bp.route("/api/payments/plan", methods=["POST"])
 @access_required
 def create_plan_payment():
@@ -1456,9 +1511,6 @@ def create_plan_payment():
     plan = db.get_plan_by_id(plan_id, public=False)
     if not plan:
         return jsonify({"success": False, "error": "plan_not_found", "msg": "Không tìm thấy gói dịch vụ."}), 400
-
-    if plan.get("service_type") == "spotify":
-        return jsonify(success=False, error="wrong_service", msg="Use the Spotify API for this plan."), 400
 
     user_id = g.current_user["id"]
     provider = plan.get("activation_provider") or "legacy_locket"
@@ -1493,50 +1545,15 @@ def create_plan_payment():
     # Idempotent replay is resolved BEFORE any new-order-only condition (plan
     # active, provider readiness/pause, lookup token). The stored order is
     # returned for the same owner + plan + coupon + request fingerprint.
-    if idempotency_key:
-        existing = db.get_payment_order_by_idempotency(user_id, idempotency_key)
-        if existing:
-            conn = db.get_conn()
-            act_row = conn.execute(
-                "SELECT * FROM activation_orders WHERE payment_order_id = ? ORDER BY id DESC LIMIT 1",
-                (existing["id"],),
-            ).fetchone()
-            if (existing["purpose"] == "plan_purchase"
-                    and existing["plan_id"] == plan_id
-                    and (existing.get("coupon_code_snapshot") or "") == coupon_code
-                    and act_row is not None
-                    and act_row["user_id"] == user_id
-                    and act_row["platform"] == platform
-                    and _fingerprint_matches(act_row, request_fingerprint)):
-                now = time.time()
-                transfer_code = existing.get("transfer_code") or existing["payment_code"]
-                qr_url = existing.get("qr_payload") or payment_service.build_vietqr_url(existing["amount_vnd"], transfer_code)
-                return jsonify({
-                    "success": True,
-                    "payment_id": existing["id"],
-                    "payment_code": existing["payment_code"],
-                    "payment_ref": existing["payment_code"],
-                    "transfer_code": transfer_code,
-                    "activation_order_id": act_row["id"],
-                    "fulfillment_mode": act_row["fulfillment_mode_snapshot"],
-                    "purpose": "plan_purchase",
-                    "amount_vnd": existing["amount_vnd"],
-                    "coin_amount": existing["coin_amount"],
-                    "qr_url": qr_url,
-                    "status": existing["status"],
-                    "created_at": existing["created_at"],
-                    "expires_at": existing["expires_at"],
-                    "expires_in": max(0, int(existing["expires_at"] - now)),
-                    "server_time": now,
-                    "bank_config": payment_service.get_bank_config(),
-                })
-            return jsonify({
-                "success": False,
-                "error": "idempotency_conflict",
-                "msg": "Khóa xử lý trùng lặp nhưng nội dung yêu cầu khác nhau.",
-            }), 409
+    replay = _plan_payment_replay(user_id, plan_id, platform, coupon_code, idempotency_key, request_fingerprint, body=body)
+    if replay is not None:
+        return replay
 
     # New order only: enforce availability and provider state now.
+    if plan.get("service_type") == "spotify":
+        return jsonify(success=False, error="wrong_service", msg="Use the Spotify API for this plan."), 400
+    if db.is_retired_plan(plan):
+        return jsonify(success=False, error="module_retired", msg="Module has been retired from new sales."), 409
     if not plan["is_active"]:
         return jsonify({"success": False, "error": "plan_unavailable", "msg": "Gói dịch vụ không khả dụng hoặc đã bị ẩn."}), 400
     if plan.get("inventory_status") == "out_of_stock":
@@ -1559,7 +1576,7 @@ def create_plan_payment():
         )
         if validation_error:
             return validation_error
-        if provider == "manual_locket":
+        if provider in ("manual_locket", "manual_locket_pro"):
             provider_meta, provider_error = _resolve_lunakey_purchase(plan, body, user_id)
             if provider_error:
                 return provider_error
@@ -1567,12 +1584,12 @@ def create_plan_payment():
 
     # LunaKey eligibility was already enforced from the server-side lookup
     # confirmation; the legacy RevenueCat precheck must not run for it.
-    if provider not in ("lunakey", "manual_locket") and plan.get("service_type") != "spotify":
+    if provider not in ("lunakey", "manual_locket", "manual_locket_pro") and plan.get("service_type") != "spotify":
         gold_block = _gold_block_error(username)
         if gold_block is not None:
             code, msg = gold_block
             return jsonify({"success": False, "error": code, "msg": msg}), 409
-    elif provider in ("lunakey", "manual_locket"):
+    elif provider in ("lunakey", "manual_locket", "manual_locket_pro"):
         dup_error = _lunakey_duplicate_error(provider_meta)
         if dup_error:
             return dup_error
@@ -1585,17 +1602,39 @@ def create_plan_payment():
         f"plan:{plan_id}:{platform}:{mode}:{username}:{contact_zalo or ''}:{contact_facebook or ''}:{coupon_code}".encode()
     ).hexdigest()
 
+    from ..checkout_review import (PurchaseReviewError, activation_sale_block,
+                                   activation_terms, read_review, review_enabled, verify_review)
     try:
         conn.execute("BEGIN IMMEDIATE")
+        replay = _plan_payment_replay(user_id, plan_id, platform, coupon_code, idempotency_key, request_fingerprint, body=body)
+        if replay is not None:
+            conn.execute("COMMIT")
+            return replay
+        # Price and terms must come from this transaction's current plan.
+        plan = db.get_plan_by_id(plan_id, public=False)
+        if not plan:
+            raise PurchaseReviewError("plan_unavailable")
+        activation_sale_block(plan, g.current_user)
+        read_review(body.get("review_token"), user_id)
+
+        if provider == "manual_locket_pro":
+            # Recheck after acquiring the write lock: a paid order may have
+            # appeared after the route's precheck but before this transaction.
+            duplicate_error = _lunakey_duplicate_error(provider_meta)
+            if duplicate_error:
+                conn.execute("ROLLBACK")
+                return duplicate_error
 
         coupon_info = None
         quote = None
         if coupon_code:
             from .. import coupon_service
             is_valid, c_dict, q_dict, err_code, err_msg = coupon_service.validate_and_quote_coupon(
-                conn, coupon_code, plan_id, user_id, now=now
+                conn, coupon_code, plan_id, user_id, now=now, read_only=True
             )
             if not is_valid:
+                if body.get("review_token") is not None:
+                    raise PurchaseReviewError("PURCHASE_REVIEW_CHANGED", 409)
                 conn.execute("ROLLBACK")
                 return jsonify({"success": False, "error": err_code, "msg": err_msg}), 400
             coupon_info = c_dict
@@ -1609,6 +1648,14 @@ def create_plan_payment():
         disc_coin = quote["discount_coin"] if quote else 0
         coupon_id = coupon_info["id"] if coupon_info else None
         coupon_code_snapshot = coupon_info["code"] if coupon_info else None
+
+        if review_enabled(body.get("review_token")):
+            verify_review(body.get("review_token"), user_id, activation_terms(plan, "qr", platform,
+                username, contact_zalo, contact_facebook, provider_uid=provider_meta["uid"] if provider_meta else None,
+                quote=quote, coupon_code=coupon_code))
+        if ((plan.get("activation_provider") or "legacy_locket") != provider
+                or db.resolve_plan_fulfillment(plan, platform) != mode):
+            raise PurchaseReviewError("PURCHASE_REVIEW_CHANGED", 409)
 
         payment_code = payment_service.generate_internal_payment_code("PAY")
         transfer_code = payment_service.allocate_transfer_code(conn, now)
@@ -1718,6 +1765,10 @@ def create_plan_payment():
             )
 
         conn.execute("COMMIT")
+    except PurchaseReviewError as exc:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        return jsonify(success=False, error=exc.code, msg=exc.message), exc.status
     except payment_service.PaymentCodePoolExhaustedError:
         try:
             conn.execute("ROLLBACK")
@@ -2007,6 +2058,25 @@ def renew_payment(payment_code):
             conn.execute("ROLLBACK")
             return jsonify({"success": False, "error": "invalid_status_for_renew", "msg": f"Không thể tạo lại mã cho giao dịch ở trạng thái '{fresh['status']}'."}), 400
 
+        if db.payment_module_retired(conn, dict(fresh)):
+            conn.execute("ROLLBACK")
+            return jsonify(success=False, error="module_retired", msg="Module has been retired from new sales."), 409
+
+        # Replays above retain their historical response. Issuing a NEW QR for
+        # a retired provider would accept money that its disabled worker cannot
+        # fulfill. Check the snapshot and current sale switch under this lock.
+        old_activation = conn.execute("""SELECT o.activation_provider_snapshot,p.is_active
+            FROM activation_orders o LEFT JOIN plans p ON p.id=o.plan_id
+            WHERE o.payment_order_id=? ORDER BY o.id DESC LIMIT 1""", (fresh["id"],)).fetchone()
+        if old_activation and old_activation["activation_provider_snapshot"] == "lunakey":
+            from .. import lunakey_service
+            from ..providers import lunakey
+            if (not old_activation["is_active"] or not lunakey.is_enabled()
+                    or lunakey_service.is_provider_paused()):
+                conn.execute("ROLLBACK")
+                return jsonify({"success": False, "error": "provider_disabled",
+                    "msg": "Gói kích hoạt cũ đã ngừng bán. Vui lòng chọn gói Locket mới."}), 503
+
         if fresh["status"] == "pending":
             conn.execute(
                 "UPDATE payment_orders SET status = 'expired', updated_at = ? WHERE id = ?",
@@ -2226,9 +2296,6 @@ def purchase_plan_coin():
     if platform == "all":
         platform = "ios" if plan["supported_platforms"] in ("all", "ios") else "android"
 
-    if plan.get("service_type") == "spotify":
-        return jsonify(success=False, error="wrong_service", msg="Use the Spotify API for this plan."), 400
-
     user_id = g.current_user["id"]
     provider = plan.get("activation_provider") or "legacy_locket"
 
@@ -2278,7 +2345,9 @@ def purchase_plan_coin():
                         and existing_order["plan_id"] == plan_id
                         and existing_order["platform"] == platform
                         and (existing_order["coupon_code_snapshot"] or "") == (normalized_request_coupon or "")
-                        and _fingerprint_matches(existing_order, request_fingerprint)):
+                        and _fingerprint_matches(existing_order, _request_fingerprint(
+                            plan_id, platform, existing_order["activation_provider_snapshot"] or "legacy_locket", username,
+                            str(body.get("contact_zalo") or ""), str(body.get("contact_facebook") or ""), coupon_code))):
                     tx_status, tx_res = "idempotent", {
                         "order": dict(existing_order),
                         "remaining_balance": existing_tx["balance_after"],
@@ -2296,6 +2365,10 @@ def purchase_plan_coin():
     provider_meta = None
     if tx_status is None:
         # New order only: enforce availability and provider state now.
+        if plan.get("service_type") == "spotify":
+            return jsonify(success=False, error="wrong_service", msg="Use the Spotify API for this plan."), 400
+        if db.is_retired_plan(plan):
+            return jsonify(success=False, error="module_retired", msg="Module has been retired from new sales."), 409
         if not plan["is_active"]:
             return jsonify({"success": False, "error": "Gói dịch vụ không khả dụng", "msg": "Gói dịch vụ không khả dụng hoặc đã bị ẩn."}), 400
         if plan.get("inventory_status") == "out_of_stock":
@@ -2317,19 +2390,19 @@ def purchase_plan_coin():
             )
             if fulfillment_error:
                 return fulfillment_error
-            if provider == "manual_locket":
+            if provider in ("manual_locket", "manual_locket_pro"):
                 provider_meta, provider_error = _resolve_lunakey_purchase(plan, body, user_id)
                 if provider_error:
                     return provider_error
                 username = provider_meta["username"]
 
     if tx_status is None:
-        if provider not in ("lunakey", "manual_locket") and plan.get("service_type") != "spotify":
+        if provider not in ("lunakey", "manual_locket", "manual_locket_pro") and plan.get("service_type") != "spotify":
             gold_block = _gold_block_error(username)
             if gold_block is not None:
                 code, msg = gold_block
                 return jsonify({"success": False, "error": code, "msg": msg}), 409
-        elif provider in ("lunakey", "manual_locket"):
+        elif provider in ("lunakey", "manual_locket", "manual_locket_pro"):
             dup_error = _lunakey_duplicate_error(provider_meta)
             if dup_error:
                 return dup_error
@@ -2355,7 +2428,11 @@ def purchase_plan_coin():
         provider_profile_json=snapshot.get("provider_profile_json"),
         request_fingerprint=request_fingerprint,
         validated_service_type=plan.get('service_type', 'locket'),
+        review_token=body.get("review_token"),
     )
+
+    if tx_status == "review_error":
+        return jsonify(success=False, error=tx_res["error"], msg=tx_res["msg"]), tx_res["status"]
 
     if tx_status == "coupon_error":
         return jsonify({
@@ -2440,6 +2517,24 @@ def purchase_plan_coin():
 
 
 # ---- User Activation Orders Endpoints ----
+
+@bp.route("/api/orders/history", methods=["GET"])
+@access_required
+def list_user_order_history():
+    """One owned customer history with global ordering and pagination."""
+    from .. import order_history
+    service = request.args.get("service", "all")
+    try:
+        limit = int(request.args.get("limit", 20))
+        offset = int(request.args.get("offset", 0))
+        if limit <= 0 or offset < 0:
+            raise ValueError("INVALID_PAGINATION")
+        data = order_history.list_owned_history(g.current_user["id"], service=service,
+                                               limit=min(limit, 100), offset=offset)
+    except ValueError:
+        return jsonify(success=False, error_code="INVALID_HISTORY_QUERY"), 400
+    return jsonify(success=True, **data)
+
 
 @bp.route("/api/orders", methods=["GET"])
 @access_required

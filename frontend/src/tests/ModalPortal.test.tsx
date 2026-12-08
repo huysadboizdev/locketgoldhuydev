@@ -66,4 +66,33 @@ describe('ModalPortal and overlay stack', () => {
     expect(closeChild).toHaveBeenCalledTimes(1);
     expect(closeParent).not.toHaveBeenCalled();
   });
+  it('restores the nested trigger on child close and the original trigger on parent close', async () => {
+    function Harness() {
+      const [parent,setParent]=useState(false);
+      const [child,setChild]=useState(false);
+      return <><button onClick={()=>setParent(true)}>Xem đơn</button>
+        <ModalPortal isOpen={parent} onClose={()=>setParent(false)} ariaLabel="Chi tiết đơn">
+          <button>Làm mới chi tiết</button><button onClick={()=>setChild(true)}>Xem hướng dẫn</button>
+        </ModalPortal>
+        <ModalPortal isOpen={parent&&child} onClose={()=>setChild(false)} ariaLabel="Hướng dẫn"><button>Đóng hướng dẫn</button></ModalPortal>
+      </>;
+    }
+    renderWithOverlay(<Harness />);
+    const original=screen.getByRole('button',{name:'Xem đơn'});original.focus();fireEvent.click(original);
+    const help=screen.getByRole('button',{name:'Xem hướng dẫn'});help.focus();fireEvent.click(help);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Đóng hướng dẫn'})).toHaveFocus());
+    fireEvent.keyDown(window,{key:'Escape'});
+    await waitFor(()=>expect(help).toHaveFocus());
+    fireEvent.keyDown(window,{key:'Escape'});
+    await waitFor(()=>expect(original).toHaveFocus());
+  });
+  it('wraps keyboard focus to a closed recovery summary, skipping its hidden controls', async () => {
+    renderWithOverlay(<ModalPortal isOpen onClose={()=>{}} ariaLabel="Khôi phục mã">
+      <button>Thao tác chính</button><details><summary>Mã thủ công</summary><button>Sao chép mã ẩn</button><a href="https://example.invalid">Mở trang ẩn</a></details>
+    </ModalPortal>);
+    const first=screen.getByRole('button',{name:'Thao tác chính'});
+    await waitFor(()=>expect(first).toHaveFocus());
+    fireEvent.keyDown(first,{key:'Tab',shiftKey:true});
+    expect(screen.getByText('Mã thủ công')).toHaveFocus();
+  });
 });

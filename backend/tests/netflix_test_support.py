@@ -19,6 +19,7 @@ def shop(tmp_path, monkeypatch):
         "REFRESH_TOKEN_PEPPER": "test-netflix-pepper-1234567890",
         "NETFLIX_ENABLED": "1", "NETFLIX_WORKER_ENABLED": "1",
         "NETFLIX_TELEGRAM_WORKER_ENABLED": "0",
+        "PURCHASE_REVIEW_REQUIRED": "0",
         "LUNAKEY_NETFLIX_API_KEY": "test-only-key", "LUNAKEY_NETFLIX_API_SECRET": "test-only-secret",
         "PAYMENT_TRANSFER_PREFIX": "TESTNF", "PAYMENT_TRANSFER_DIGITS": "3",
         "PAYMENT_CODE_REUSE_DELAY_SECONDS": "86400", "VIETQR_ACCOUNT_NO": "TESTACCOUNT",
@@ -44,6 +45,8 @@ def shop(tmp_path, monkeypatch):
     app.register_blueprint(bp)
     app.register_blueprint(admin_api_bp)
     app.register_blueprint(sepay_webhook_bp)
+    from locket.checkout_review import bp as checkout_review_bp
+    app.register_blueprint(checkout_review_bp)
     user_id = db.create_user("buyer@example.invalid", "nf_buyer", "Buyer", "unused")
     other_id = db.create_user("other@example.invalid", "nf_other", "Other", "unused")
     admin_id = db.create_user("admin@example.invalid", "nf_admin", "Admin", "unused", role="admin")

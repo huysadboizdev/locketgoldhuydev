@@ -52,13 +52,16 @@ class NetflixWorker:
                 return True
             if self.client is None:
                 self.client = provider.NetflixClient()
+            # Product comes from the immutable order snapshot, never the mutable
+            # catalog or the supplier response being validated.
+            options = {"product_type": "locket"} if job.get("product_type") == "locket" else {}
             try:
-                result = self.client.buy(job["plan_code"], job["request_id"])
+                result = self.client.buy(job["plan_code"], job["request_id"], **options)
             except provider.ProviderError as exc:
                 result = None
                 if exc.unclear:
                     try:
-                        result = self.client.get_order(job["request_id"], job["plan_code"])
+                        result = self.client.get_order(job["request_id"], job["plan_code"], **options)
                     except provider.ProviderError:
                         storage.fail_job(job, "awaiting_reconciliation", "Chưa xác minh được kết quả từ nhà cung cấp.", disposition="reconcile")
                         return True

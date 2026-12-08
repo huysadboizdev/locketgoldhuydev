@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSiteSettings } from '../../hooks/useSiteSettings';
 import { useAuth } from '../../hooks/useAuth';
-import type { AnnouncementPopup } from '../../types/api';
+import type { AnnouncementPopup, SiteSettingsResponse } from '../../types/api';
 import { AnnouncementDialog } from './AnnouncementDialog';
 import { useToast } from '../../hooks/useToast';
 import { useOverlay } from '../../context/OverlayContext';
@@ -32,8 +32,9 @@ function matchesRoute(currentPath: string, routes?: string[]): boolean {
   });
 }
 
-export const GlobalAnnouncementPopup: React.FC = () => {
-  const { settings } = useSiteSettings();
+export const GlobalAnnouncementPopup: React.FC<{settings?:SiteSettingsResponse|null}> = ({settings:sharedSettings}) => {
+  const localSettings = useSiteSettings(sharedSettings === undefined);
+  const settings = sharedSettings === undefined ? localSettings.settings : sharedSettings;
   const { isAuthenticated } = useAuth();
   const { hasAuthToast } = useToast();
   const { hasBlockingDialog } = useOverlay();
@@ -92,6 +93,8 @@ export const GlobalAnnouncementPopup: React.FC = () => {
 
   // Check if popup should be shown based on all criteria
   const isVisible = useMemo(() => {
+    if (location.pathname === '/admin' || location.pathname.startsWith('/admin/')) return false;
+    if (isAuthenticated && settings?.login_notice?.enabled && (location.pathname === '/dashboard' || location.pathname.startsWith('/dashboard/'))) return false;
     if (!popup || !popup.enabled) {
       return false;
     }
@@ -146,7 +149,7 @@ export const GlobalAnnouncementPopup: React.FC = () => {
     }
 
     return true;
-  }, [popup, isAuthenticated, location.pathname, versionKey, isDismissedInSession, snoozedUntil]);
+  }, [popup, isAuthenticated, settings?.login_notice?.enabled, location.pathname, versionKey, isDismissedInSession, snoozedUntil]);
 
   // Auth feedback and transactional dialogs always have priority over announcements.
   useEffect(() => {

@@ -62,6 +62,21 @@ const openDetail = async () => {
 };
 
 describe('AdminOrders LunaKey provider actions', () => {
+  it('filters Pro manual orders and shows their verified username without DNS promises', async () => {
+    mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder,
+      id: 99, activation_provider_snapshot: 'manual_locket_pro', fulfillment_mode_snapshot: 'manual_contact',
+      locket_username: 'pro.buyer', status: 'paid', contact_zalo: '0912345678',
+    }], pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    expect(await screen.findByText('@pro.buyer')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Dịch vụ' }), { target: { value: 'manual_locket_pro' } });
+    await waitFor(() => expect(mockedFetchOrders).toHaveBeenLastCalledWith(expect.objectContaining({
+      service_type: 'locket', activation_provider: 'manual_locket_pro',
+    })));
+    const dialog = await openDetail();
+    expect(dialog).toHaveTextContent('Locket Gold Pro 4 in 1');
+    expect(dialog).not.toHaveTextContent('gửi DNS');
+  });
   it('shows the verified Locket username alongside manual DNS contact details', async () => {
     mockedFetchOrders.mockResolvedValueOnce({ success: true, items: [{ ...lunakeyOrder,
       id: 99, activation_provider_snapshot: 'manual_locket', fulfillment_mode_snapshot: 'manual_contact',

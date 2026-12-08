@@ -6,14 +6,10 @@ import secrets
 import time
 
 from .. import db, payment_service
+from .catalog import NETFLIX_PLANS, normalize_product
 
 
-PLANS = {
-    "1m": ("Netflix 1 tháng", 1),
-    "3m": ("Netflix 3 tháng", 3),
-    "6m": ("Netflix 6 tháng", 6),
-    "12m": ("Netflix 12 tháng", 12),
-}
+PLANS = NETFLIX_PLANS  # legacy callers; additional codes come from synced catalog
 
 
 def migrate(conn):
@@ -102,10 +98,18 @@ def migrate(conn):
     db._add_columns_if_missing(conn, "netflix_orders", {
         "stock_reserved": "INTEGER NOT NULL DEFAULT 0 CHECK (stock_reserved IN (0, 1))",
         "settled_payment_order_id": "INTEGER REFERENCES payment_orders(id) ON DELETE SET NULL",
+        "product_type": "TEXT NOT NULL DEFAULT 'netflix' CHECK (product_type IN ('netflix','locket'))",
+        "duration_days_snapshot": "INTEGER CHECK (duration_days_snapshot IS NULL OR duration_days_snapshot > 0)",
     })
     db._add_columns_if_missing(conn, "netflix_products", {
         "provider_stock_deficit": "INTEGER NOT NULL DEFAULT 0 CHECK (provider_stock_deficit >= 0)",
+        "product_type": "TEXT NOT NULL DEFAULT 'netflix' CHECK (product_type IN ('netflix','locket'))",
+        "duration_days": "INTEGER CHECK (duration_days IS NULL OR duration_days > 0)",
     })
+    # Identify previously imported Locket rows without changing sale switches,
+    # stock or historical durations. New records get their type from the catalog.
+    conn.execute("UPDATE netflix_products SET product_type='locket' WHERE plan_code LIKE 'locket-%' AND product_type='netflix'")
+    conn.execute("UPDATE netflix_orders SET product_type='locket' WHERE plan_code LIKE 'locket-%' AND product_type='netflix'")
     from . import notification_outbox
     notification_outbox.migrate(conn)
     for row in conn.execute("SELECT * FROM netflix_orders WHERE payment_method='qr' AND settled_payment_order_id IS NULL").fetchall():
@@ -113,20 +117,15 @@ def migrate(conn):
         if paid:
             conn.execute("UPDATE netflix_orders SET settled_payment_order_id=? WHERE id=? AND settled_payment_order_id IS NULL",
                          (paid[0]["id"], row["id"]))
-    # Keep historical rows (and their foreign keys) intact, but retire any
-    # Locket products that may have been synced before this shop became Netflix-only.
-    conn.execute("""UPDATE netflix_products
-        SET is_enabled=0,provider_available=0,provider_stock=0,updated_at=strftime('%s','now')
-        WHERE plan_code LIKE 'locket-%'""")
 
 
 def list_products(*, sellable_only=False):
     conn = db.get_conn()
-    where = "WHERE plan_code IN ('1m','3m','6m','12m')"
+    where = "WHERE (product_type='locket' OR plan_code IN ('1m','3m','6m','12m'))"
     if sellable_only:
         where += " AND is_enabled=1 AND provider_available=1 AND provider_stock>0 AND retail_price_vnd>0"
     return [dict(row) for row in conn.execute(
-        f"SELECT * FROM netflix_products {where} ORDER BY CASE plan_code WHEN '1m' THEN 1 WHEN '3m' THEN 2 WHEN '6m' THEN 3 ELSE 4 END"
+        f"SELECT * FROM netflix_products {where} ORDER BY product_type DESC, CASE plan_code WHEN '1m' THEN 1 WHEN '3m' THEN 2 WHEN '6m' THEN 3 ELSE 4 END,plan_code"
     ).fetchall()]
 
 
@@ -138,28 +137,27 @@ def get_product(plan_code):
 def sync_catalog(provider_products):
     now = time.time()
     conn = db.get_conn()
-    allowed = set(PLANS)
     seen = set()
     conn.execute("BEGIN IMMEDIATE")
     try:
         for item in provider_products:
-            code = str(item.get("plan") or "")
-            if code not in allowed:
+            descriptor = normalize_product(item)
+            if descriptor is None:
                 continue
-            name, months = PLANS[code]
-            if item.get("product") != "netflix" or int(item.get("months", -1)) != months:
+            code = descriptor["plan_code"]
+            previous = conn.execute("SELECT product_type FROM netflix_products WHERE plan_code=?", (code,)).fetchone()
+            if previous and previous["product_type"] != descriptor["product_type"]:
                 continue
-            price = item.get("price")
-            stock = item.get("stock")
-            if type(price) is not int or price < 0 or type(stock) is not int or stock < 0:
-                continue
+            stock = descriptor["stock"]
             conn.execute("""INSERT INTO netflix_products
-                (plan_code,display_name,months,provider_price_vnd,provider_stock,provider_available,catalog_synced_at,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?)
+                (plan_code,display_name,months,provider_price_vnd,provider_stock,provider_available,catalog_synced_at,created_at,updated_at,product_type,duration_days)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(plan_code) DO UPDATE SET months=excluded.months,
+                duration_days=excluded.duration_days,
                 provider_price_vnd=excluded.provider_price_vnd, provider_stock=excluded.provider_stock,
                 provider_available=excluded.provider_available, catalog_synced_at=excluded.catalog_synced_at, updated_at=excluded.updated_at""",
-                (code, str(item.get("name") or name)[:120], months, price, stock, int(item.get("available") is True), now, now, now))
+                (code, descriptor["display_name"], descriptor["months"], descriptor["price"], stock,
+                 int(descriptor["available"]), now, now, now, descriptor["product_type"], descriptor["duration_days"]))
             seen.add(code)
             reserved = conn.execute("""SELECT COUNT(*) FROM netflix_orders o
                 WHERE o.plan_code=? AND o.stock_reserved=1
@@ -183,16 +181,18 @@ def sync_catalog(provider_products):
 
 
 def set_product(plan_code, *, display_name, retail_price_vnd, is_enabled):
-    if plan_code not in PLANS:
+    existing = get_product(plan_code)
+    if plan_code not in PLANS and not existing:
         raise ValueError("invalid_plan")
     if type(retail_price_vnd) is not int or retail_price_vnd < 0 or retail_price_vnd % 1000:
         raise ValueError("invalid_price")
     if type(is_enabled) is not bool or (is_enabled and retail_price_vnd == 0):
         raise ValueError("invalid_enabled")
-    name = str(display_name or PLANS[plan_code][0]).strip()[:120]
+    fallback = existing["display_name"] if existing else PLANS[plan_code][0]
+    name = str(display_name or fallback).strip()[:120]
     if not name:
         raise ValueError("invalid_name")
-    months = PLANS[plan_code][1]
+    months = existing["months"] if existing else PLANS[plan_code][1]
     now = time.time()
     conn = db.get_conn()
     conn.execute("""INSERT INTO netflix_products(plan_code,display_name,months,retail_price_vnd,is_enabled,created_at,updated_at)
@@ -202,7 +202,7 @@ def set_product(plan_code, *, display_name, retail_price_vnd, is_enabled):
     return get_product(plan_code)
 
 
-def checkout(user_id, plan_code, method, idempotency_key, *, before_create):
+def checkout(user_id, plan_code, method, idempotency_key, *, before_create, review_token=None):
     """Replay first, then check new-sale policy and atomically debit/reserve stock.
 
     before_create must only read local policy; it runs under the write lock.
@@ -232,7 +232,11 @@ def checkout(user_id, plan_code, method, idempotency_key, *, before_create):
             return "product_unavailable", None
         price = int(product["retail_price_vnd"])
         coins = price // 1000
-        order_code = "NF-" + secrets.token_hex(8).upper()
+        from ..checkout_review import key_terms, review_enabled, verify_review
+        if review_enabled(review_token):
+            user = dict(conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
+            verify_review(review_token, user_id, key_terms(product, user, method))
+        order_code = ("LK-" if product["product_type"] == "locket" else "NF-") + secrets.token_hex(8).upper()
         request_id = "LKH-NF-" + secrets.token_hex(12).upper()
         payment_id = None
         if method == "coin":
@@ -261,10 +265,10 @@ def checkout(user_id, plan_code, method, idempotency_key, *, before_create):
             return "invalid_method", None
         cur = conn.execute("""INSERT INTO netflix_orders(order_code,user_id,plan_code,plan_name_snapshot,months_snapshot,
             unit_price_vnd,amount_vnd,coin_amount,payment_method,payment_order_id,status,idempotency_key,idempotency_hash,
-            provider_request_id,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            provider_request_id,created_at,updated_at,product_type,duration_days_snapshot)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (order_code,user_id,plan_code,product["display_name"],product["months"],price,price,coins,method,payment_id,status,
-             idempotency_key,fingerprint,request_id,now,now))
+             idempotency_key,fingerprint,request_id,now,now,product["product_type"],product["duration_days"]))
         order_id = cur.lastrowid
         if method == "qr":
             conn.execute("UPDATE netflix_products SET provider_stock=MAX(0,provider_stock-1),updated_at=? WHERE plan_code=?", (now,plan_code))
@@ -447,7 +451,7 @@ def claim_job(lease_seconds=120):
     now = time.time()
     conn.execute("BEGIN IMMEDIATE")
     try:
-        row = conn.execute("""SELECT j.*,o.plan_code,o.status AS order_status FROM netflix_provider_jobs j
+        row = conn.execute("""SELECT j.*,o.plan_code,o.product_type,o.status AS order_status FROM netflix_provider_jobs j
             JOIN netflix_orders o ON o.id=j.order_id
             WHERE ((j.status='pending' AND j.next_attempt_at<=?) OR (j.status='leased' AND j.lease_until<=?))
             AND o.status IN ('queued','processing') ORDER BY j.next_attempt_at,j.id LIMIT 1""", (now,now)).fetchone()
@@ -589,7 +593,7 @@ def mark_out_of_stock(plan_code):
     db.get_conn().execute("UPDATE netflix_products SET provider_stock=0,provider_available=0,updated_at=? WHERE plan_code=?", (time.time(),plan_code))
 
 
-def list_orders(*, user_id=None, status=None, limit=30, offset=0):
+def list_orders(*, user_id=None, status=None, product_type=None, limit=30, offset=0):
     conn = db.get_conn()
     where, params = [], []
     if user_id is not None:
@@ -598,6 +602,11 @@ def list_orders(*, user_id=None, status=None, limit=30, offset=0):
     if status and status != "all":
         where.append("o.status=?")
         params.append(status)
+    if product_type is not None:
+        if product_type not in ("netflix", "locket"):
+            raise ValueError("invalid_product_type")
+        where.append("o.product_type=?")
+        params.append(product_type)
     sql = "FROM netflix_orders o JOIN users u ON u.id=o.user_id"
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     total = conn.execute("SELECT COUNT(*) " + sql + clause, params).fetchone()[0]

@@ -85,6 +85,8 @@ def create_app():
     app.register_blueprint(reviews_bp)
     app.register_blueprint(creators_bp)
     app.register_blueprint(sepay_webhook_bp)
+    from .checkout_review import bp as checkout_review_bp
+    app.register_blueprint(checkout_review_bp)
     from .spotify import bp as spotify_bp
     app.register_blueprint(spotify_bp)
     from .netflix import bp as netflix_bp

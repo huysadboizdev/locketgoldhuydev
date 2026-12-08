@@ -1,7 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { OrdersView } from '../pages/dashboard/OrdersView';
+import { ActivationOrdersHistory } from '../pages/dashboard/ActivationOrdersHistory';
 import { OverlayProvider } from '../context/OverlayContext';
 import type { ActivationOrder } from '../types/api';
 import { fetchUserOrders, fetchPlatformConfig } from '../api/endpoints';
@@ -36,7 +36,7 @@ const makeOrder = (overrides: Partial<ActivationOrder>): ActivationOrder => ({
 
 const renderOrders = () => render(
   <OverlayProvider>
-    <OrdersView />
+    <ActivationOrdersHistory service="locket" refreshVersion={0} />
   </OverlayProvider>,
 );
 
@@ -50,11 +50,22 @@ const mockOrders = (items: ActivationOrder[]) => {
 
 const openFirstDetail = async () => {
   const buttons = await screen.findAllByRole('button', { name: /Xem/ });
-  fireEvent.click(buttons[0]);
+  await act(async () => {fireEvent.click(buttons[0]);});
   return screen.getByRole('dialog');
 };
 
 describe('OrdersView LunaKey tracking', () => {
+  it('names Pro history and shows manual status without DNS or Spotify promises', async () => {
+    mockOrders([makeOrder({ activation_provider_snapshot: 'manual_locket_pro',
+      fulfillment_mode_snapshot: 'manual_contact', status: 'completed', contact_zalo: '0912345678' })]);
+    renderOrders();
+    const dialog = await openFirstDetail();
+    expect(dialog).toHaveTextContent('Locket Gold Pro 4 in 1');
+    expect(dialog).toHaveTextContent('Admin đã xác nhận bàn giao');
+    expect(dialog).not.toHaveTextContent('DNS');
+    expect(dialog).not.toHaveTextContent('Spotify');
+    expect(dialog.querySelector('a[download]')).toBeNull();
+  });
   it('shows manual DNS delivery instead of automatic DNS or APK links for Photobooth orders', async () => {
     mockOrders([makeOrder({ activation_provider_snapshot: 'manual_locket',
       fulfillment_mode_snapshot: 'manual_contact', status: 'completed', contact_zalo: '0912345678' })]);

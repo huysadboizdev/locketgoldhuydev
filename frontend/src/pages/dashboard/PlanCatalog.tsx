@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_DESCRIPTION } from '../../utils/manualLocket';
+import { MANUAL_LOCKET_PRO_NAME, MANUAL_LOCKET_PRO_DESCRIPTION, isPlanAvailableForNewSale } from '../../utils/manualLocket';
 import { SPOTIFY_DESCRIPTION, formatSpotifyDuration } from '../../utils/spotify';
 import { PlanItem } from '../../types/api';
+import {KeyProductCard, type KeyCatalogState} from './KeyProductCard';
 import {
   Apple,
   Smartphone,
@@ -11,6 +12,7 @@ import {
   Coins,
   ArrowRight,
   Info,
+  RefreshCw,
 } from 'lucide-react';
 import {
   PlanDetailsModal,
@@ -24,6 +26,8 @@ interface PlanCatalogProps {
   isLoading: boolean;
   selectedPlanId?: number | null;
   onSelectPlan: (plan: PlanItem) => void;
+  keyCatalog?: KeyCatalogState;
+  serviceScope?: 'pro';
 }
 
 export const PlanCatalog: React.FC<PlanCatalogProps> = ({
@@ -31,15 +35,23 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
   isLoading,
   selectedPlanId,
   onSelectPlan,
+  keyCatalog,
+  serviceScope,
 }) => {
   const [activeModalPlan, setActiveModalPlan] = useState<PlanItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [serviceFilter, setServiceFilter] = useState<'all' | 'locket' | 'spotify' | 'manual_locket'>('all');
+  const [selectedFilter, setServiceFilter] = useState<'all' | 'locket' | 'manual_locket_pro'>('all');
+  const serviceFilter = serviceScope === 'pro' ? 'manual_locket_pro' : selectedFilter;
+  const salePlans = plans.filter(isPlanAvailableForNewSale);
+  const showKeys = serviceFilter !== 'manual_locket_pro';
+  const keyProducts = keyCatalog?.products.filter((product) => product.product === 'locket') ?? [];
+  const selectionBlocked = Boolean(keyCatalog?.disabled);
   const matchesFilter = (p: PlanItem) => serviceFilter === 'all'
-    || (serviceFilter === 'manual_locket' ? p.activation_provider === 'manual_locket'
-      : (p.service_type || 'locket') === serviceFilter && p.activation_provider !== 'manual_locket');
+    || (serviceFilter === 'manual_locket_pro' ? p.activation_provider === 'manual_locket_pro'
+      : (p.service_type || 'locket') === serviceFilter && p.activation_provider !== 'manual_locket_pro');
 
   const handleOpenPlanDetails = (plan: PlanItem) => {
+    if (selectionBlocked) return;
     setActiveModalPlan(plan);
     setIsModalOpen(true);
   };
@@ -49,6 +61,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
   };
 
   const handleConfirmSelect = (plan: PlanItem) => {
+    if (selectionBlocked) return;
     onSelectPlan(plan);
   };
 
@@ -83,34 +96,24 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
     );
   }
 
-  if (!plans || plans.length === 0) {
-    return (
-      <div className="rounded-3xl border border-dashed border-zinc-300 dark:border-zinc-800 p-7 sm:p-10 text-center bg-white/60 dark:bg-zinc-900/40">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 mb-4">
-          <AlertCircle className="h-7 w-7" />
-        </div>
-        <h3 className="text-base font-bold text-zinc-900 dark:text-white">
-          Hiện chưa có gói dịch vụ khả dụng.
-        </h3>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
-          Quản trị viên đang cập nhật bảng giá và gói dịch vụ mới. Vui lòng quay lại sau ít phút.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <>
-      <div className="mb-4 flex flex-wrap gap-2" aria-label="Lọc dịch vụ">
-        {([['all', 'Tất cả'], ['locket', 'Locket Gold'], ['manual_locket', MANUAL_LOCKET_NAME], ['spotify', 'Spotify Premium']] as const).map(([value, label]) => (
+      {!serviceScope && <div className="mb-4 flex flex-wrap gap-2" aria-label="Lọc dịch vụ">
+        {([['all', 'Tất cả'], ['locket', 'Locket Gold'], ['manual_locket_pro', MANUAL_LOCKET_PRO_NAME]] as const).map(([value, label]) => (
           <button key={value} type="button" aria-pressed={serviceFilter === value}
             onClick={() => setServiceFilter(value)}
-            className={`rounded-full px-4 py-2 text-xs font-bold ${serviceFilter === value ? 'bg-emerald-600 text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'}`}>{label}</button>
+            className={`seasonal-tab rounded-full px-4 py-2 text-xs font-bold ${serviceFilter === value ? 'bg-emerald-600 text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'}`}>{label}</button>
         ))}
-      </div>
-      {!plans.some(matchesFilter) && <p className="py-6 text-sm text-zinc-500">Chưa có gói dịch vụ trong danh mục này.</p>}
+        {keyCatalog && <button type="button" aria-label="Làm mới gói Locket Gold" onClick={keyCatalog.onReload} className="rounded-full border border-zinc-200 p-2 text-zinc-500 dark:border-zinc-800"><RefreshCw className="h-4 w-4" /></button>}
+      </div>}
+      {selectionBlocked && <p className="mb-3 text-xs text-amber-700 dark:text-amber-300">Vui lòng chờ hoặc kiểm tra lại đơn Locket Gold đang xử lý trước khi chọn gói khác.</p>}
+      {showKeys && keyCatalog?.loading && <p className="py-3 text-sm text-zinc-500">Đang tải gói Locket Gold...</p>}
+      {!salePlans.some(matchesFilter) && !(showKeys && (keyProducts.length || keyCatalog?.loading)) && <p className="py-6 text-sm text-zinc-500">Chưa có gói dịch vụ trong danh mục này.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4 items-stretch">
-        {plans.filter(matchesFilter).map((plan) => {
+        {showKeys && keyCatalog && keyProducts.map((product) => <KeyProductCard key={`key-${product.plan}`} product={product}
+          busy={keyCatalog.busyPlan === product.plan} disabled={keyCatalog.disabled || !keyCatalog.enabled || !product.available || product.stock <= 0}
+          onBuy={keyCatalog.onBuy} />)}
+        {salePlans.filter(matchesFilter).map((plan) => {
           const isSelected = selectedPlanId === plan.id;
           const isOutOfStock = plan.inventory_status === 'out_of_stock';
           const isPopular = Boolean(plan.is_popular);
@@ -122,6 +125,8 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
             <div
               key={plan.id}
               role="button"
+              aria-disabled={selectionBlocked}
+              data-selected={isSelected}
               tabIndex={0}
               aria-label={`Xem chi tiết gói ${plan.name} - ${formatVND(plan.price_vnd)}`}
               onClick={() => handleOpenPlanDetails(plan)}
@@ -131,7 +136,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                   handleOpenPlanDetails(plan);
                 }
               }}
-              className={`group relative flex flex-col justify-between rounded-2xl sm:rounded-3xl border p-4 sm:p-5 transition-all duration-200 text-left cursor-pointer outline-none select-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950 ${
+              className={`seasonal-service-card group relative flex flex-col justify-between rounded-2xl sm:rounded-3xl border p-4 sm:p-5 transition-all duration-200 text-left cursor-pointer outline-none select-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950 ${
                 isOutOfStock
                   ? 'border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/50 opacity-75 grayscale-[20%]'
                   : isSelected
@@ -146,7 +151,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                 <div className="flex items-center justify-between gap-1.5 mb-3 min-h-[24px]">
                   {/* Platform Badge */}
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {plan.activation_provider === 'manual_locket' && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">Photobooth & Spotify Premium · Admin xử lý</span>}
+                    {plan.activation_provider === 'manual_locket_pro' && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">{MANUAL_LOCKET_PRO_NAME} · Admin xử lý</span>}
                     {plan.service_type === 'spotify' && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Spotify Premium</span>}
                     {plan.service_type !== 'spotify' && plan.supported_platforms === 'all' && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
@@ -202,7 +207,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                     </p>
                   ) : (
                     <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500 italic line-clamp-2 leading-relaxed min-h-[32px]">
-                      {plan.activation_provider === 'manual_locket' ? MANUAL_LOCKET_DESCRIPTION : plan.service_type === 'spotify' ? SPOTIFY_DESCRIPTION : 'Gói Locket Gold chính hãng kèm bảo hành.'}
+                      {plan.activation_provider === 'manual_locket_pro' ? MANUAL_LOCKET_PRO_DESCRIPTION : plan.service_type === 'spotify' ? SPOTIFY_DESCRIPTION : 'Gói Locket Gold chính hãng kèm bảo hành.'}
                     </p>
                   )}
                 </div>
@@ -210,7 +215,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                 {/* Price & Duration Block */}
                 <div className="my-3 pt-2.5 pb-2 border-y border-zinc-100 dark:border-zinc-800/80">
                   <div className="flex items-baseline gap-1.5">
-                    <span className="text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400 tracking-tight">
+                    <span className="seasonal-price text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400 tracking-tight">
                       {formatVND(plan.price_vnd)}
                     </span>
                   </div>
@@ -222,7 +227,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                     </span>
                     <span className="text-zinc-400">·</span>
                     <span className="text-zinc-500 dark:text-zinc-400 font-medium">
-                      {plan.service_type === 'spotify' ? formatSpotifyDuration(plan) : formatDuration(plan.duration_days)}
+                      {plan.service_type === 'spotify' ? formatSpotifyDuration(plan) : formatDuration(plan.duration_days, plan.activation_provider)}
                     </span>
                   </div>
                 </div>
@@ -236,7 +241,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                         <span className="truncate">{feat}</span>
                       </div>
                     ))
-                  ) : (
+                  ) : plan.activation_provider === 'manual_locket_pro' ? null : (
                     <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
                       <Check className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                       <span>Đầy đủ đặc quyền Locket Gold VIP</span>
@@ -273,6 +278,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
         onClose={handleCloseModal}
         onSelect={handleConfirmSelect}
         isSelected={activeModalPlan ? selectedPlanId === activeModalPlan.id : false}
+        selectionDisabled={selectionBlocked}
       />
     </>
   );

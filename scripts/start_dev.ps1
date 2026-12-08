@@ -8,7 +8,6 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $BackendDir = Join-Path $ProjectRoot "backend"
 $FrontendDir = Join-Path $ProjectRoot "frontend"
-$BackendLog = Join-Path $BackendDir "backend_dev.log"
 $HealthUrl = "http://127.0.0.1:5001/api/site-settings"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -114,7 +113,10 @@ if ($portOccupied) {
             "http://127.0.0.1:5001/api/admin/payments/0/manual-confirm",
             "http://127.0.0.1:5001/api/admin/coupons",
             "http://127.0.0.1:5001/api/admin/site-settings",
-            "http://127.0.0.1:5001/api/admin/netflix/status"
+            "http://127.0.0.1:5001/api/admin/netflix/status",
+            "http://127.0.0.1:5001/api/me/login-notice",
+            "http://127.0.0.1:5001/api/admin/login-notice",
+            "http://127.0.0.1:5001/api/admin/login-notice/preview"
         )
         foreach ($routeProbeUrl in $requiredRouteProbeUrls) {
             $routeProbe = Invoke-WebRequest -Uri $routeProbeUrl -Method Options -TimeoutSec 3 -UseBasicParsing -ErrorAction Stop
@@ -147,75 +149,13 @@ if ($portOccupied) {
 if (-not $portOccupied) {
     # 3. Khoi dong Backend
     Write-Host "[3/4] Khoi dong Backend Flask tai 127.0.0.1:5001..." -ForegroundColor Yellow
-    if (Test-Path $BackendLog) {
-        Remove-Item $BackendLog -Force -ErrorAction SilentlyContinue
+    $backendStart = & (Join-Path $PSScriptRoot 'start_backend.ps1') -PythonExecutable $PythonExecutable
+    if ($backendStart.Started) {
+        $BackendProc = Get-Process -Id $backendStart.ProcessId
+        $BackendManaged = $true
+        Write-Host "  -> Log backend: $($backendStart.Stderr)" -ForegroundColor Gray
     }
-
-    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $PythonExecutable
-    $startInfo.Arguments = "wsgi.py"
-    $startInfo.WorkingDirectory = $BackendDir
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.RedirectStandardError = $true
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-
-    $BackendProc = [System.Diagnostics.Process]::Start($startInfo)
-    $BackendManaged = $true
-
-    # Ghi log ra file
-    $outJob = Register-ObjectEvent -InputObject $BackendProc -EventName OutputDataReceived -Action {
-        if ($EventArgs.Data) { Add-Content -Path $using:BackendLog -Value $EventArgs.Data }
-    }
-    $errJob = Register-ObjectEvent -InputObject $BackendProc -EventName ErrorDataReceived -Action {
-        if ($EventArgs.Data) { Add-Content -Path $using:BackendLog -Value $EventArgs.Data }
-    }
-    $BackendProc.BeginOutputReadLine()
-    $BackendProc.BeginErrorReadLine()
-
-    # Cho Health Check
-    Write-Host "  -> Dang cho Backend san sang" -NoNewline
-    $ready = $false
-    $elapsed = 0
-    while ($elapsed -lt 15) {
-        Start-Sleep -Milliseconds 500
-        $elapsed += 0.5
-
-        if ($BackendProc.HasExited) {
-            Start-Sleep -Milliseconds 300
-            Write-Host "`n[LOI] Tien trinh Backend da thoat dot ngot (ExitCode: $($BackendProc.ExitCode))." -ForegroundColor Red
-            if (Test-Path $BackendLog) {
-                Write-Host "--- LOG BACKEND ---" -ForegroundColor Red
-                Get-Content $BackendLog | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-                Write-Host "-------------------" -ForegroundColor Red
-            }
-            exit 1
-        }
-
-        try {
-            $check = Invoke-RestMethod -Uri $HealthUrl -TimeoutSec 2 -ErrorAction Stop
-            if ($check.success -eq $true) {
-                $ready = $true
-                break
-            }
-        } catch {
-            Write-Host "." -NoNewline
-        }
-    }
-
-    if (-not $ready) {
-        Write-Host "`n[LOI] Het thoi gian cho (15s) nhung Backend chua phan hoi tai $HealthUrl." -ForegroundColor Red
-        if (Test-Path $BackendLog) {
-            Write-Host "--- LOG BACKEND ---" -ForegroundColor Red
-            Get-Content $BackendLog | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-        }
-        if ($BackendProc -and -not $BackendProc.HasExited) {
-            $BackendProc.Kill()
-        }
-        exit 1
-    }
-
-    Write-Host "`n  -> [OK] Backend da khoi dong thanh cong va san sang phuc vu API!" -ForegroundColor Green
+    Write-Host "  -> [OK] Backend da khoi dong thanh cong va san sang phuc vu API!" -ForegroundColor Green
 }
 
 # 4. Khoi dong Frontend
@@ -238,9 +178,6 @@ try {
             $BackendProc.Kill()
         }
     }
-
-    if ($outJob) { Unregister-Event -SourceIdentifier $outJob.Name -ErrorAction SilentlyContinue }
-    if ($errJob) { Unregister-Event -SourceIdentifier $errJob.Name -ErrorAction SilentlyContinue }
 
     Write-Host "  -> [HOAN TAT] Moi truong development da dung sach se." -ForegroundColor Green
 }

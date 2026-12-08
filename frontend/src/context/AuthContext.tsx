@@ -15,6 +15,8 @@ import {
   requestTokenRefresh,
 } from '../api/client';
 import type { AuthUser } from '../types/api';
+import {beginNoticeSession,restoreNoticeSession,clearNoticeSession} from '../features/loginNotice/session';
+import {clearPendingOffer} from '../features/loginNotice/offer';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -22,6 +24,7 @@ interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   csrfToken: string | null;
+  loginSessionId: string | null;
   login: (identifier: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; msg?: string; error?: string }>;
   loginWithGoogle: (credential: string) => Promise<{ success: boolean; msg?: string; error?: string }>;
   register: (data: { email: string; username: string; display_name?: string; password: string }) => Promise<{ success: boolean; msg?: string; error?: string }>;
@@ -73,6 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [accessToken, setAccessTokenState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [csrfToken, setCsrfTokenState] = useState<string | null>(null);
+  const [loginSessionId, setLoginSessionId] = useState<string|null>(null);
   const isMountedRef = useRef(true);
 
   // Sync token to client module
@@ -92,6 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthFailureHandler(() => {
       if (isMountedRef.current) {
         setUser(null);
+        setLoginSessionId(null);
         setAccessTokenState(null);
       }
     });
@@ -99,6 +104,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (isMountedRef.current) {
         setAccessTokenState(token);
         if (refreshedUser) {
+          setLoginSessionId(restoreNoticeSession(refreshedUser.id));
           setUser(refreshedUser);
         }
       }
@@ -168,6 +174,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await loginApi({ identifier, password, remember_me: rememberMe });
       if (res && res.success && res.user && res.access_token) {
+        clearPendingOffer(res.user.id);
+        setLoginSessionId(beginNoticeSession(res.user.id));
         updateAccessToken(res.access_token);
         setUser(res.user);
         if (res.csrf_token) {
@@ -197,6 +205,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await registerApi(data);
       if (res && res.success && res.user && res.access_token) {
+        clearPendingOffer(res.user.id);
+        setLoginSessionId(beginNoticeSession(res.user.id));
         updateAccessToken(res.access_token);
         setUser(res.user);
         if (res.csrf_token) {
@@ -221,6 +231,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await loginWithGoogleApi(credential);
       if (res && res.success && res.user && res.access_token) {
+        clearPendingOffer(res.user.id);
+        setLoginSessionId(beginNoticeSession(res.user.id));
         updateAccessToken(res.access_token);
         setUser(res.user);
         if (res.csrf_token) {
@@ -247,6 +259,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // Ignore network errors on logout
     } finally {
+      if(user) {clearNoticeSession(user.id);clearPendingOffer(user.id);}
+      setLoginSessionId(null);
       updateAccessToken(null);
       setUser(null);
       // Fetch fresh CSRF token for guest session
@@ -269,6 +283,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         isAuthenticated: Boolean(user && accessToken),
         csrfToken,
+        loginSessionId,
         login,
         loginWithGoogle,
         register,

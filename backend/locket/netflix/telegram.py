@@ -116,7 +116,8 @@ def build_message(payload: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
     escaped size stays below 4096 characters without cutting tags or entities.
     """
     delivered = payload.get("event_type") == "delivered"
-    title = "NETFLIX · ĐÃ GIAO KEY" if delivered else "NETFLIX · ĐÃ THANH TOÁN"
+    product_name = "LOCKET" if payload.get("product_type") == "locket" else "NETFLIX"
+    title = product_name + (" · ĐÃ GIAO KEY" if delivered else " · ĐÃ THANH TOÁN")
     state = "Đã giao key" if delivered else "Đã thanh toán"
     coin = payload.get("payment_method") == "coin"
     paid = _amount(payload.get("coin_amount")) + " Coin" if coin else _amount(payload.get("amount_vnd")) + " đ"
@@ -143,7 +144,7 @@ def build_message(payload: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
     lines.extend(["", f"<b>Thời gian:</b> {_time(payload.get('occurred_at'))} <b>(Asia/Bangkok)</b>"])
     url = _admin_url()
     keyboard = (
-        {"inline_keyboard": [[{"text": "Mở đơn Netflix trong Admin", "url": url}]]}
+        {"inline_keyboard": [[{"text": "Mở đơn " + ("Locket" if product_name == "LOCKET" else "Netflix") + " trong Admin", "url": url}]]}
         if url else None
     )
     return "\n".join(lines), keyboard

@@ -70,14 +70,11 @@ def idempotency_window_seconds():
 def plan_readiness(plan, client=None):
     """Return a list of reasons a plan cannot be sold yet (empty = sellable)."""
     issues = []
-    if plan_provider(plan) == "manual_locket":
-        # This module only uses the profile lookup. Product categories, balance
-        # and automatic-purchase pause state do not govern manual fulfillment.
-        if not lunakey.is_configured():
-            issues.append("api_key_missing")
-        elif not lunakey.is_enabled():
-            issues.append("provider_disabled")
+    if plan_provider(plan) == "manual_locket_pro":
         return issues
+    if plan_provider(plan) == "manual_locket":
+        from . import manual_locket_service
+        return manual_locket_service.readiness()
     if plan_provider(plan) != PROVIDER_LUNAKEY:
         return issues
     raw_category = plan.get("provider_category")
@@ -107,6 +104,26 @@ def plan_readiness(plan, client=None):
 
 def is_plan_sellable(plan):
     return not plan_readiness(plan)
+
+
+def purchase_readiness_error(plan):
+    """Map local readiness to the same customer error at preview and purchase."""
+    issues = plan_readiness(plan)
+    if not issues:
+        return None
+    if "manual_lookup_unavailable" in issues:
+        from .manual_locket_service import UNAVAILABLE_MESSAGE
+        return "manual_lookup_unavailable", 503, UNAVAILABLE_MESSAGE
+    for issue, code, status in (
+        ("api_key_missing", "provider_not_configured", 503),
+        ("provider_paused", "provider_paused", 503),
+        ("provider_disabled", "provider_disabled", 503),
+        ("provider_category_unsupported", "provider_category_unsupported", 409),
+        ("provider_category_missing", "provider_category_missing", 409),
+    ):
+        if issue in issues:
+            return code, status, lunakey.public_message(code)
+    return "plan_not_configured", 503, lunakey.public_message("plan_not_configured")
 
 
 def _state():
@@ -183,6 +200,13 @@ def lookup_and_confirm(user_id, plan, username, client=None):
     The purchase endpoint trusts only the UID stored here, never a UID sent by
     the browser. Returns ``(token, normalized_profile)``.
     """
+    if plan_provider(plan) in ("manual_locket", "manual_locket_pro"):
+        from . import manual_locket_service
+        try:
+            return manual_locket_service.lookup_and_confirm(user_id, plan, username)
+        except manual_locket_service.ManualLookupError as exc:
+            raise ProviderError(exc.code, exc.message, http_status=exc.http_status) from None
+
     issues = plan_readiness(plan, client)
     if issues:
         if "api_key_missing" in issues:
@@ -203,7 +227,7 @@ def lookup_and_confirm(user_id, plan, username, client=None):
         raise ProviderError("username_required", "Vui lòng nhập tài khoản hoặc link Locket.")
 
     provider = plan_provider(plan)
-    if provider not in (PROVIDER_LUNAKEY, "manual_locket"):
+    if provider not in (PROVIDER_LUNAKEY, "manual_locket", "manual_locket_pro"):
         raise ProviderError("invalid_provider", "Gói này không dùng nguồn LunaKey.")
 
     active_client = client or lunakey.LunaKeyClient()
@@ -249,6 +273,25 @@ def consume_confirmation(user_id, plan_id, token):
         profile = None
     row["profile"] = profile
     return row
+
+
+def read_confirmation(user_id, plan_id, token):
+    """Read the verified identity without consuming or mutating its lookup row."""
+    if not isinstance(token, str) or not token:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    row = db.get_conn().execute("""SELECT * FROM provider_lookups
+        WHERE token_hash=? AND user_id=? AND plan_id=? AND expires_at>=?""",
+        (token_hash, user_id, plan_id, time.time())).fetchone()
+    if not row:
+        return None
+    result = dict(row)
+    try:
+        profile = json.loads(result.get("profile_json") or "null")
+    except (TypeError, ValueError):
+        profile = None
+    result["profile"] = profile if isinstance(profile, dict) else {}
+    return result
 
 
 # ---- Durable job creation ------------------------------------------------

@@ -1,5 +1,7 @@
 # Spotify Premium
 
+> Spotify bán riêng đã ngừng nhận gói/đơn mới khi chuyển sang **Locket Gold Pro 4 in 1**. Các endpoint và nội dung dưới đây được giữ để xử lý lịch sử, thanh toán cũ, hoàn tiền và đơn đang xử lý. Xem [module Pro](locket-pro-module.md) để tạo gói mới; module Pro không tự nhận giá/quyền lợi của Spotify cũ.
+
 ## Module/API riêng
 
 Spotify dùng blueprint `backend/locket/spotify`, frontend `api/spotify.ts` và `SpotifyCheckout.tsx`. API danh mục, đơn Coin, QR, trạng thái, hủy và tạo lại QR đều nằm dưới `/api/spotify/*`. API Locket từ chối gói/tham chiếu thanh toán Spotify; API Spotify cũng từ chối gói Locket. Ví, sổ thanh toán và xác nhận SePay là hạ tầng dùng chung, không gọi API kích hoạt Locket/LunaKey.

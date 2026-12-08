@@ -5,6 +5,7 @@ from flask import g, jsonify, request
 from .. import db, payment_service
 from ..token_auth import access_required
 from ..user_auth import validate_csrf
+from ..checkout_review import PurchaseReviewError
 from . import bp
 from . import service, storage
 
@@ -32,10 +33,12 @@ def products():
 
 def checkout(method):
     try:
-        plan, idem = service.validate_checkout(request.get_json(silent=True))
+        body = request.get_json(silent=True)
+        plan, idem = service.validate_checkout(body)
         status, payload = storage.checkout(
             g.current_user["id"], plan, method, idem,
             before_create=lambda: service.creation_block(g.current_user),
+            review_token=body.get("review_token"),
         )
         if status in ("maintenance", "service_disabled"):
             return fail(status.upper(), 503, payload)
@@ -56,6 +59,8 @@ def checkout(method):
                 "transfer_code": payment["transfer_code"], "amount_vnd": payment["amount_vnd"],
                 "qr_url": payment["qr_payload"], "status": payment["status"], "expires_at": payment["expires_at"]}
         return jsonify(body), 200 if status == "idempotent" else 201
+    except PurchaseReviewError as exc:
+        return fail(exc.code, exc.status)
     except service.ShopError as exc:
         return fail(exc.code, exc.status, exc.data)
     except payment_service.PaymentCodePoolExhaustedError:
@@ -79,12 +84,15 @@ def create_payment():
 @bp.get("/orders")
 @access_required
 def orders():
+    product_type = request.args.get("product_type")
+    if product_type is not None and product_type not in ("netflix", "locket"):
+        return fail("INVALID_PRODUCT_TYPE", 400)
     try:
         limit = min(100, max(1, int(request.args.get("limit", 20))))
         offset = max(0, int(request.args.get("offset", 0)))
     except ValueError:
         limit, offset = 20, 0
-    data = storage.list_orders(user_id=g.current_user["id"], limit=limit, offset=offset)
+    data = storage.list_orders(user_id=g.current_user["id"], product_type=product_type, limit=limit, offset=offset)
     return jsonify(success=True, items=[service.order_for_customer(o) for o in data["items"]],
                    total=data["total"], limit=limit, offset=offset)
 

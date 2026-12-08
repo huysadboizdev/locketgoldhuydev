@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdminUsers } from '../pages/admin/AdminUsers';
-import { AdminPayments } from '../pages/admin/AdminPayments';
+import { AdminBankPayments as AdminPayments } from '../pages/admin/AdminBankPayments';
 import { AdminOverview } from '../pages/admin/AdminOverview';
 import { AdminCreators } from '../pages/admin/AdminCreators';
 import { AdminOrders } from '../pages/admin/AdminOrders';

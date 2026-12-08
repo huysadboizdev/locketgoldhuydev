@@ -55,16 +55,16 @@ export const AdminPage: React.FC = () => {
       subtitle: 'Quản lý các đơn cấp phép Locket Gold trên iOS và Android',
     },
     payments: {
-      title: 'Giao Dịch Nạp Tiền & Thanh Toán',
-      subtitle: 'Duyệt chuyển khoản VietQR, đối soát và xử lý nạp ví',
+      title: 'Giao Dịch & Đối Soát',
+      subtitle: 'Thanh toán, nạp ví và xử lý đơn Netflix / Locket Gold',
     },
     plans: {
       title: 'Danh Mục Gói Dịch Vụ',
       subtitle: 'Thiết lập biểu giá VND, Coin và thời hạn các gói Locket Gold',
     },
     netflix: {
-      title: 'Quản lý cửa hàng key Netflix',
-      subtitle: 'Đồng bộ tồn kho, đặt giá bán, theo dõi giao key và đối soát hoàn tiền',
+      title: 'Quản lý key Netflix & Locket',
+      subtitle: 'Đồng bộ danh mục, tồn kho và đặt giá bán; xem đơn tại Giao dịch',
     },
     coupons: {
       title: 'Quản Lý Mã Giảm Giá (Coupons)',
@@ -143,7 +143,7 @@ export const AdminPage: React.FC = () => {
       {activeTab === 'orders' && <AdminOrders />}
       {activeTab === 'payments' && <AdminPayments />}
       {activeTab === 'plans' && <AdminPlans />}
-      {activeTab === 'netflix' && <AdminNetflix />}
+      {activeTab === 'netflix' && <AdminNetflix onGoToTransactions={() => setSearchParams({tab: 'payments'})} />}
       {activeTab === 'coupons' && <AdminCoupons />}
       {activeTab === 'queue' && <AdminQueue />}
       {activeTab === 'reviews' && <AdminReviews />}

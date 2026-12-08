@@ -123,7 +123,7 @@ CLOUDINARY_FOLDER=locket-gold/reviews
 CLOUDINARY_CREATOR_FOLDER=locket-gold/creators
 ENABLE_ACCEL_REDIRECT=0
 
-# Netflix supplier credentials (separate from LUNAKEY_API_KEY).
+# Netflix + Locket key supplier credentials (separate from retired LUNAKEY_API_KEY).
 # Leave disabled until all credentials are configured and the catalog is reviewed.
 LUNAKEY_NETFLIX_API_KEY=<provider_api_key>
 LUNAKEY_NETFLIX_API_SECRET=<provider_api_secret>
@@ -166,6 +166,8 @@ sudo chmod 640 /etc/locket-gold.env
 ```
 
 ### Cửa hàng Netflix
+
+Module này hiện hỗ trợ cả **Netflix & Locket key** qua cùng credential. Xem [hướng dẫn chuyển nguồn và thao tác sau mua](../../docs/keyshop-transition.md) trước khi tắt nguồn LunaKey cũ. Giữ nguyên khóa mã hóa và dữ liệu các đơn Netflix đã bán.
 
 - Phát triển cục bộ: điền hai thông tin nhà cung cấp và khóa Fernet vào `backend/.env` (tệp này không được commit). Production: đặt chúng trong `/etc/locket-gold.env` đã giới hạn quyền như trên.
 - Tạo khóa mã hóa một lần bằng lệnh `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Lưu bản dự phòng ở nơi an toàn và giữ nguyên khóa khi triển khai; thay hoặc mất khóa khiến key cũ không giải mã được.

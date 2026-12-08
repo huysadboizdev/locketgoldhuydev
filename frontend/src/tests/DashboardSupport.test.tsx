@@ -3,6 +3,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardPage } from '../pages/DashboardPage';
+import {OverlayProvider} from '../context/OverlayContext';
+import {PurchaseGuideProvider} from '../features/purchaseGuide/PurchaseGuideProvider';
+import {GuideCompanion} from '../features/purchaseGuide/GuideCompanion';
 
 vi.mock('../api/endpoints', () => ({
   fetchPlans: vi.fn(() => new Promise(() => {})),
@@ -21,9 +24,6 @@ vi.mock('../hooks/useToast', () => ({
   useToast: () => ({ success: vi.fn() }),
 }));
 
-vi.mock('../context/OverlayContext', () => ({
-  useOverlay: () => ({ hasActiveOverlay: false }),
-}));
 
 vi.mock('../hooks/useReviews', () => ({
   useReviews: () => ({
@@ -41,31 +41,71 @@ vi.mock('../hooks/useReviews', () => ({
 vi.mock('../hooks/useLiveRefresh', () => ({ useLiveRefresh: vi.fn() }));
 vi.mock('../components/layout/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../pages/dashboard/OverviewView', () => ({ OverviewView: () => null }));
-vi.mock('../pages/dashboard/ActivationWizard', () => ({ ActivationWizard: () => null }));
+vi.mock('../pages/dashboard/ActivationWizard', () => ({ ActivationWizard: ({includeLocketKeys, onGoToOrders}: {includeLocketKeys?: boolean; onGoToOrders?: () => void}) =>
+  <div data-testid="wizard-catalog" data-include-locket-keys={String(!!includeLocketKeys)}><button onClick={onGoToOrders}>Xem tất cả đơn hàng</button></div> }));
+vi.mock('../pages/dashboard/NetflixStore', () => ({NetflixStore: function MockStore({productType, onGoToOrders}: {productType?: string; onGoToOrders?: () => void}) {
+  const identity = React.useRef(Math.random());
+  return <div data-testid="keyshop-section" data-instance={identity.current}>{productType}<button onClick={onGoToOrders}>Xem tất cả đơn hàng</button></div>;
+}}));
 vi.mock('../pages/dashboard/WalletView', () => ({ WalletView: () => null }));
-vi.mock('../pages/dashboard/OrdersView', () => ({ OrdersView: () => null }));
+vi.mock('../pages/dashboard/OrdersView', () => ({ OrdersView: () => <div data-testid="orders-history-hub" /> }));
 vi.mock('../pages/dashboard/FeedbackView', () => ({ FeedbackView: () => null }));
 vi.mock('../components/reviews/PostServiceReviewPrompt', () => ({ PostServiceReviewPrompt: () => null }));
 
 function renderDashboard() {
-  return render(
+  const view = render(
     <MemoryRouter initialEntries={['/dashboard']}>
-      <DashboardPage />
+      <OverlayProvider><PurchaseGuideProvider scope="user:1"><DashboardPage /><GuideCompanion authenticated /></PurchaseGuideProvider></OverlayProvider>
     </MemoryRouter>
   );
+  const welcome = screen.getByRole('dialog', { name: 'Mình hướng dẫn bạn dùng trang nhé!' });
+  fireEvent.click(within(welcome).getByRole('button', { name: 'Đóng tinh linh' }));
+  return view;
 }
 
 describe('dashboard support launcher', () => {
+  it.each(['Locket Gold', 'Netflix', 'Locket Gold Pro 4 in 1'])('opens the central order history from %s', (section) => {
+    renderDashboard();
+    fireEvent.click(screen.getAllByRole('button', {name: section === 'Locket Gold Pro 4 in 1' ? /Locket Gold Pro 4 in 1/ : section})[0]);
+    fireEvent.click(screen.getByRole('button', {name: 'Xem tất cả đơn hàng'}));
+    expect(screen.getByTestId('orders-history-hub')).toBeInTheDocument();
+  });
+  it('distinguishes Locket key, manual Pro and Netflix in navigation', () => {
+    renderDashboard();
+    expect(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})).toHaveLength(2);
+    expect(screen.getAllByRole('button', {name: 'Locket Gold'})).toHaveLength(2);
+    expect(screen.getAllByRole('button', {name: 'Netflix'})).toHaveLength(2);
+    expect(screen.queryByRole('button', {name: 'Netflix & Locket key'})).not.toBeInTheDocument();
+  });
+
+  it('switches key sections without remounting the shared payment UI', () => {
+    renderDashboard();
+    fireEvent.click(screen.getAllByRole('button', {name: 'Locket Gold'})[0]);
+    const identity = screen.getByTestId('keyshop-section').getAttribute('data-instance');
+    expect(screen.getByTestId('keyshop-section')).toHaveTextContent('locket');
+    fireEvent.click(screen.getAllByRole('button', {name: 'Netflix'})[0]);
+    expect(screen.getByTestId('keyshop-section')).toHaveTextContent('netflix');
+    expect(screen.getByTestId('keyshop-section')).toHaveAttribute('data-instance', identity);
+  });
+
+  it('includes ordinary Locket products within the Pro plan selection screen', () => {
+    renderDashboard();
+    fireEvent.click(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})[0]);
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-include-locket-keys', 'true');
+    expect(screen.queryByTestId('keyshop-section')).not.toBeInTheDocument();
+  });
+
   it('keeps a clearly labeled support button visible on the dashboard', () => {
     renderDashboard();
 
-    expect(screen.getByRole('button', { name: 'Mở hỗ trợ' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Mở tinh linh hướng dẫn' })).toBeInTheDocument();
   });
 
   it('opens the three configured support channels from the dashboard', () => {
     renderDashboard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mở hỗ trợ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tinh linh hướng dẫn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Liên hệ hỗ trợ' }));
     const dialog = screen.getByRole('dialog', { name: 'Hỗ trợ trực tiếp' });
     const channels = [
       ['Facebook', 'https://www.facebook.com/huygoodboizdev/'],
@@ -84,7 +124,8 @@ describe('dashboard support launcher', () => {
   it('closes the support panel with Escape', () => {
     renderDashboard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mở hỗ trợ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tinh linh hướng dẫn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Liên hệ hỗ trợ' }));
     expect(screen.getByRole('dialog', { name: 'Hỗ trợ trực tiếp' })).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });

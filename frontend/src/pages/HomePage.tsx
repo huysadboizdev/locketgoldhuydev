@@ -10,6 +10,8 @@ import { RecentHistorySection } from '../components/home/RecentHistorySection';
 import { FaqSection } from '../components/home/FaqSection';
 import { BottomCtaSection } from '../components/home/BottomCtaSection';
 import { Footer } from '../components/layout/Footer';
+import { SeasonalBanner } from '../features/seasonal/SeasonalDecor';
+import { SeasonalEffects } from '../features/seasonal/SeasonalEffects';
 
 interface HomePageProps {
   isBackendOffline: boolean;
@@ -19,6 +21,8 @@ export const HomePage: React.FC<HomePageProps> = ({ isBackendOffline }) => {
   return (
     <div className="gold-page flex min-h-screen flex-col text-zinc-900 dark:text-zinc-100 transition-colors">
       <div className="gold-ambient" aria-hidden="true" />
+      <SeasonalEffects />
+      <SeasonalBanner />
       {/* 1. Navbar gọn gàng */}
       <Navbar isBackendOffline={isBackendOffline} />
 

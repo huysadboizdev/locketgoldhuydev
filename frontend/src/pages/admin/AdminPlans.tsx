@@ -1,6 +1,6 @@
 import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback } from 'react';
-import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
+import { MANUAL_LOCKET_NAME, MANUAL_LOCKET_PRO_NAME, isManualLocketProvider, manualLocketName, manualLocketWaitMessage, isPlanAvailableForNewSale } from '../../utils/manualLocket';
 import {
   Plus,
   Edit2,
@@ -58,14 +58,14 @@ export const AdminPlans: React.FC = () => {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [shortDescription, setShortDescription] = useState('');
-  const [durationDays, setDurationDays] = useState<number>(30);
+  const [durationDays, setDurationDays] = useState<number | ''>('');
   const [durationUnit, setDurationUnit] = useState<'day' | 'month' | 'year'>('day');
-  const [priceVnd, setPriceVnd] = useState<number>(50000);
+  const [priceVnd, setPriceVnd] = useState<number | ''>('');
   const [productId, setProductId] = useState('');
   const [supportedPlatforms, setSupportedPlatforms] = useState<'all' | 'ios' | 'android'>('all');
   const [iosFulfillmentMode, setIosFulfillmentMode] = useState<'auto_activation' | 'manual_contact' | 'disabled'>('auto_activation');
   const [androidFulfillmentMode, setAndroidFulfillmentMode] = useState<'apk_download' | 'manual_contact' | 'disabled'>('apk_download');
-  const [activationProvider, setActivationProvider] = useState<'legacy_locket' | 'lunakey' | 'manual_locket'>('legacy_locket');
+  const [activationProvider, setActivationProvider] = useState<'legacy_locket' | 'lunakey' | 'manual_locket' | 'manual_locket_pro'>('legacy_locket');
   const [providerCategory, setProviderCategory] = useState<'1month' | '3month' | '6month' | 'yearly'>('1month');
   const [warrantyMonths, setWarrantyMonths] = useState<number>(0);
   const [warrantyPolicy, setWarrantyPolicy] = useState('');
@@ -83,11 +83,29 @@ export const AdminPlans: React.FC = () => {
   const [isPopular, setIsPopular] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [sortOrder, setSortOrder] = useState<number>(0);
-  const priceCoin = Math.floor(priceVnd / 1000);
+  const priceCoin = Math.floor(Number(priceVnd) / 1000);
 
   // Delete modal
   const [deletingPlan, setDeletingPlan] = useState<AdminPlanItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleProviderChange = (next: typeof activationProvider) => {
+    setActivationProvider(next);
+    if (next === 'manual_locket_pro') {
+      setServiceType('locket');
+      setName(''); setSlug(''); setShortDescription('');
+      setDurationDays(''); setPriceVnd(''); setFeaturesText('');
+      setWarrantyMonths(0); setWarrantyPolicy(''); setAllowExistingGold(false);
+    }
+    if (next === 'lunakey') handleLunaKeyCategoryChange(providerCategory);
+    if (isManualLocketProvider(next)) {
+      setIosFulfillmentMode(supportedPlatforms === 'android' ? 'disabled' : 'manual_contact');
+      setAndroidFulfillmentMode(supportedPlatforms === 'ios' ? 'disabled' : 'manual_contact');
+    } else if (activationProvider === 'manual_locket_pro') {
+      setIosFulfillmentMode(supportedPlatforms === 'android' ? 'disabled' : 'auto_activation');
+      setAndroidFulfillmentMode(supportedPlatforms === 'ios' ? 'disabled' : 'apk_download');
+    }
+  };
 
   const loadPlans = useCallback(async () => {
     try {
@@ -123,9 +141,9 @@ export const AdminPlans: React.FC = () => {
     setName('');
     setSlug('');
     setShortDescription('');
-    setDurationDays(30);
+    setDurationDays('');
     setDurationUnit('day');
-    setPriceVnd(50000);
+    setPriceVnd('');
     setProductId('');
     setSupportedPlatforms('all');
     setIosFulfillmentMode('auto_activation');
@@ -135,7 +153,7 @@ export const AdminPlans: React.FC = () => {
     setWarrantyMonths(0);
     setWarrantyPolicy('');
     setAllowExistingGold(false);
-    setFeaturesText('Kích hoạt Locket Gold\nCấp phép tự động\nHỗ trợ 24/7');
+    setFeaturesText('');
     setIsPopular(false);
     setIsActive(true);
     setSortOrder(0);
@@ -179,7 +197,15 @@ export const AdminPlans: React.FC = () => {
       setFormError('Vui lòng nhập mã định danh (slug).');
       return;
     }
-    if (priceVnd <= 0 || priceVnd % 1000 !== 0) {
+    if (editingPlan && !isPlanAvailableForNewSale(editingPlan)) {
+      setFormError('Gói đã ngừng bán chỉ được xem lịch sử.');
+      return;
+    }
+    if (!Number.isInteger(Number(durationDays)) || Number(durationDays) <= 0) {
+      setFormError('Vui lòng nhập thời hạn hợp lệ.');
+      return;
+    }
+    if (Number(priceVnd) <= 0 || Number(priceVnd) % 1000 !== 0) {
       setFormError('Giá tiền VND phải chia hết cho 1.000đ.');
       return;
     }
@@ -200,8 +226,8 @@ export const AdminPlans: React.FC = () => {
       price_coin: Number(priceCoin),
       product_id: productId.trim() || slug.trim(),
       supported_platforms: supportedPlatforms,
-      ios_fulfillment_mode: serviceType === 'spotify' || activationProvider === 'manual_locket' ? (supportedPlatforms === 'android' ? 'disabled' : 'manual_contact') : iosFulfillmentMode,
-      android_fulfillment_mode: serviceType === 'spotify' || activationProvider === 'manual_locket' ? (supportedPlatforms === 'ios' ? 'disabled' : 'manual_contact') : androidFulfillmentMode,
+      ios_fulfillment_mode: serviceType === 'spotify' || isManualLocketProvider(activationProvider) ? (supportedPlatforms === 'android' ? 'disabled' : 'manual_contact') : iosFulfillmentMode,
+      android_fulfillment_mode: serviceType === 'spotify' || isManualLocketProvider(activationProvider) ? (supportedPlatforms === 'ios' ? 'disabled' : 'manual_contact') : androidFulfillmentMode,
       activation_provider: serviceType === 'spotify' ? 'legacy_locket' : activationProvider,
       provider_category: activationProvider === 'lunakey' ? providerCategory : null,
       warranty_months: activationProvider === 'lunakey' ? (Number(warrantyMonths) || 0) : null,
@@ -232,6 +258,10 @@ export const AdminPlans: React.FC = () => {
 
   const handleToggleStatus = async (plan: AdminPlanItem) => {
     try {
+      if (!plan.is_active && !isPlanAvailableForNewSale(plan)) {
+        setError('Gói đã ngừng bán không thể kích hoạt lại.');
+        return;
+      }
       await toggleAdminPlan(plan.id, !plan.is_active);
       loadPlans();
     } catch (err: any) {
@@ -367,7 +397,7 @@ export const AdminPlans: React.FC = () => {
                 <div className="flex items-baseline justify-between text-[11px] text-zinc-500">
                   <span>Nguồn kích hoạt:</span>
                   <span className="font-semibold text-zinc-300">
-                    {p.service_type === 'spotify' ? 'Admin xử lý Spotify' : p.activation_provider === 'manual_locket' ? MANUAL_LOCKET_NAME : p.activation_provider === 'lunakey' ? 'LunaKey' : 'Locket cũ'}
+                    {p.service_type === 'spotify' ? 'Admin xử lý Spotify' : isManualLocketProvider(p.activation_provider) ? manualLocketName(p.activation_provider) : p.activation_provider === 'lunakey' ? 'LunaKey' : 'Locket cũ'}
                   </span>
                 </div>
               </div>
@@ -432,6 +462,7 @@ export const AdminPlans: React.FC = () => {
           maxWidth="lg"
         >
           <form onSubmit={handleSavePlan} className="space-y-4 text-xs">
+            <fieldset disabled={Boolean(editingPlan && !isPlanAvailableForNewSale(editingPlan))} className="space-y-4">
             {formError && (
               <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-300 flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
@@ -442,23 +473,18 @@ export const AdminPlans: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="admin-plan-service" className="block text-zinc-300 font-semibold mb-1">Dịch vụ</label>
-                <select id="admin-plan-service" value={serviceType}
+                <select id="admin-plan-service" value={activationProvider === 'manual_locket_pro' ? 'manual_locket_pro' : serviceType}
+                  disabled={Boolean(editingPlan)}
                   onChange={(e) => {
-                    const value = e.target.value as 'locket' | 'spotify';
-                    setServiceType(value);
-                    if (value === 'spotify') {
-                      setSupportedPlatforms('all');
-                      if (!shortDescription.trim() || shortDescription === 'Gói Locket Gold chính hãng kèm bảo hành.') setShortDescription('Nâng cấp Spotify Premium, không cần mật khẩu. Xử lý trong 30 phút–1 giờ.');
-                      setActivationProvider('legacy_locket');
-                      setIosFulfillmentMode('manual_contact');
-                      setAndroidFulfillmentMode('manual_contact');
-                      setFeaturesText('Nâng cấp Spotify Premium\nKhông cần mật khẩu\nXử lý trong 30 phút đến 1 giờ');
-                    }
-                  }} className="mb-3 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white">
+                    setServiceType('locket');
+                    handleProviderChange(e.target.value === 'manual_locket_pro' ? 'manual_locket_pro' : 'legacy_locket');
+                  }}
+                  className="mb-3 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white">
                   <option value="locket">Locket Gold</option>
-                  <option value="spotify">Spotify Premium</option>
+                  <option value="manual_locket_pro">{MANUAL_LOCKET_PRO_NAME}</option>
+                  {serviceType === 'spotify' && <option value="spotify" disabled>Spotify Premium (đã ngừng bán)</option>}
                 </select>
-                {serviceType === 'spotify' && <p className="mb-3 text-xs text-emerald-400">Admin xử lý thủ công; tự hoàn thành sau 60 phút kể từ thanh toán.</p>}
+                {activationProvider === 'manual_locket_pro' && <p className="mb-3 text-xs text-amber-600 dark:text-amber-400">Thanh toán tự động bằng Coin/VietQR. Admin thực hiện dịch vụ sau khi đã thanh toán.</p>}
                 <label htmlFor="admin-plan-name" className="block text-zinc-300 font-semibold mb-1">Tên gói *</label>
                 <input
                   id="admin-plan-name"
@@ -495,7 +521,7 @@ export const AdminPlans: React.FC = () => {
                   type="number"
                   min="1"
                   value={durationDays}
-                  onChange={(e) => setDurationDays(parseInt(e.target.value, 10) || 1)}
+                  onChange={(e) => setDurationDays(e.target.value === '' ? '' : Number(e.target.value))}
                   readOnly={activationProvider === 'lunakey'}
                   required
                   className={`w-full rounded-xl border border-zinc-800 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500 ${
@@ -511,8 +537,8 @@ export const AdminPlans: React.FC = () => {
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9.]*"
-                  value={formatGroupedInteger(priceVnd)}
-                  onChange={(e) => setPriceVnd(parseGroupedInteger(e.target.value))}
+                  value={priceVnd === '' ? '' : formatGroupedInteger(priceVnd)}
+                  onChange={(e) => setPriceVnd(e.target.value === '' ? '' : parseGroupedInteger(e.target.value))}
                   required
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500"
                 />
@@ -524,7 +550,7 @@ export const AdminPlans: React.FC = () => {
                   id="admin-plan-price-coin"
                   type="text"
                   readOnly
-                  value={formatGroupedInteger(priceCoin)}
+                  value={priceVnd === '' ? '' : formatGroupedInteger(priceCoin)}
                   title="Tự động tính theo tỷ lệ 1 Coin = 1.000 VND"
                   className="w-full cursor-not-allowed rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-zinc-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
                 />
@@ -541,14 +567,14 @@ export const AdminPlans: React.FC = () => {
                     const next = e.target.value as 'all' | 'ios' | 'android';
                     setSupportedPlatforms(next);
                     if (next === 'ios') {
-                      setIosFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
+                      setIosFulfillmentMode(isManualLocketProvider(activationProvider) ? 'manual_contact' : iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
                       setAndroidFulfillmentMode('disabled');
                     } else if (next === 'android') {
                       setIosFulfillmentMode('disabled');
-                      setAndroidFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
+                      setAndroidFulfillmentMode(isManualLocketProvider(activationProvider) ? 'manual_contact' : androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
                     } else {
-                      setIosFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
-                      setAndroidFulfillmentMode(activationProvider === 'manual_locket' ? 'manual_contact' : androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
+                      setIosFulfillmentMode(isManualLocketProvider(activationProvider) ? 'manual_contact' : iosFulfillmentMode === 'disabled' ? 'auto_activation' : iosFulfillmentMode);
+                      setAndroidFulfillmentMode(isManualLocketProvider(activationProvider) ? 'manual_contact' : androidFulfillmentMode === 'disabled' ? 'apk_download' : androidFulfillmentMode);
                     }
                   }}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500"
@@ -579,7 +605,7 @@ export const AdminPlans: React.FC = () => {
                 <select
                   id="admin-plan-ios-mode"
                   value={iosFulfillmentMode}
-                  disabled={supportedPlatforms === 'android' || activationProvider === 'manual_locket'}
+                  disabled={supportedPlatforms === 'android' || isManualLocketProvider(activationProvider)}
                   onChange={(e) => setIosFulfillmentMode(e.target.value as typeof iosFulfillmentMode)}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 disabled:opacity-50 focus:outline-none focus:border-amber-500"
                 >
@@ -593,7 +619,7 @@ export const AdminPlans: React.FC = () => {
                 <select
                   id="admin-plan-android-mode"
                   value={androidFulfillmentMode}
-                  disabled={supportedPlatforms === 'ios' || activationProvider === 'manual_locket'}
+                  disabled={supportedPlatforms === 'ios' || isManualLocketProvider(activationProvider)}
                   onChange={(e) => setAndroidFulfillmentMode(e.target.value as typeof androidFulfillmentMode)}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 disabled:opacity-50 focus:outline-none focus:border-amber-500"
                 >
@@ -613,26 +639,18 @@ export const AdminPlans: React.FC = () => {
                 <select
                   id="admin-plan-provider"
                   value={activationProvider}
-                  onChange={(e) => {
-                    const next = e.target.value as typeof activationProvider;
-                    setActivationProvider(next);
-                    if (next === 'lunakey') {
-                      handleLunaKeyCategoryChange(providerCategory);
-                    }
-                    if (next === 'manual_locket') {
-                      setIosFulfillmentMode(supportedPlatforms === 'android' ? 'disabled' : 'manual_contact');
-                      setAndroidFulfillmentMode(supportedPlatforms === 'ios' ? 'disabled' : 'manual_contact');
-                    }
-                  }}
+                  disabled={activationProvider === 'manual_locket_pro' || Boolean(editingPlan && !isPlanAvailableForNewSale(editingPlan))}
+                  onChange={(e) => handleProviderChange(e.target.value as typeof activationProvider)}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-amber-500"
                 >
                   <option value="legacy_locket">Locket cũ (hàng đợi tài khoản)</option>
-                  <option value="manual_locket">{MANUAL_LOCKET_NAME}</option>
+                  <option value="manual_locket_pro">{MANUAL_LOCKET_PRO_NAME}</option>
+                  {activationProvider === 'manual_locket' && <option value="manual_locket" disabled>{MANUAL_LOCKET_NAME} (đã ngừng bán)</option>}
                   <option value="lunakey">LunaKey (API bên thứ ba)</option>
                 </select>
               </div>
 
-              {activationProvider === 'manual_locket' && <p className="text-xs text-amber-400">{MANUAL_LOCKET_WAIT_MESSAGE} Tra cứu username và Gold qua API LunaKey; không cần Account Pool và không tự mua gói qua API.</p>}
+              {isManualLocketProvider(activationProvider) && <p className="text-xs text-amber-400">{manualLocketWaitMessage(activationProvider)} Tra cứu trực tiếp tài khoản Locket; cần cấu hình nguồn tra cứu trước khi mở bán. Không tự mua hoặc kích hoạt qua API.</p>}
               {activationProvider === 'lunakey' && (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -731,6 +749,7 @@ export const AdminPlans: React.FC = () => {
               </label>
             </div>
 
+            </fieldset>
             <div className="sticky bottom-0 z-10 -mx-1 flex justify-end gap-2.5 border-t border-zinc-800 bg-zinc-900/95 px-1 pb-1 pt-3 backdrop-blur">
               <button
                 type="button"
@@ -742,7 +761,7 @@ export const AdminPlans: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || Boolean(editingPlan && !isPlanAvailableForNewSale(editingPlan))}
                 className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

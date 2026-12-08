@@ -104,12 +104,12 @@ export const Navbar: React.FC<NavbarProps> = ({ isBackendOffline }) => {
           <a href="/#process" onClick={handleScrollSection('process')} className="rounded-lg px-2.5 py-2 transition-colors hover:text-zinc-900 dark:hover:text-white">
             Quy trình
           </a>
-          <a href="/#support" onClick={handleScrollSection('support')} className="mx-0.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-amber-700 transition-colors hover:border-amber-500/50 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 dark:text-amber-300">
+          <a href="/#support" onClick={handleScrollSection('support')} className="gold-secondary mx-0.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-amber-700 transition-colors hover:border-amber-500/50 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 dark:text-amber-300">
             Hỗ trợ
           </a>
           <Link
             to="/dns"
-            className="mx-0.5 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-500/25 dark:text-amber-300 transition-colors shadow-sm"
+            className="gold-secondary mx-0.5 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-500/25 dark:text-amber-300 transition-colors shadow-sm"
           >
             <Apple className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             <span>Cài đặt DNS</span>
@@ -193,13 +193,13 @@ export const Navbar: React.FC<NavbarProps> = ({ isBackendOffline }) => {
             <div className="hidden sm:flex items-center gap-1.5">
               <Link
                 to="/login?returnTo=/dashboard"
-                className="px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors"
+                className="seasonal-quiet-button inline-flex min-h-11 items-center justify-center rounded-xl px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors"
               >
                 Đăng nhập
               </Link>
               <Link
                 to="/register?returnTo=/dashboard"
-                className="gold-primary rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all"
+                className="gold-primary seasonal-nav-action rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all"
               >
                 Đăng ký
               </Link>
@@ -213,7 +213,7 @@ export const Navbar: React.FC<NavbarProps> = ({ isBackendOffline }) => {
             aria-expanded={isMenuOpen}
             aria-controls="mobile-navigation"
             aria-label={isMenuOpen ? 'Đóng menu' : 'Mở menu'}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-200 2xl:hidden"
+            className="seasonal-icon-button flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-200 2xl:hidden"
           >
             {isMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>

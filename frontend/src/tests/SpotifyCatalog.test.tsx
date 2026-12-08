@@ -2,32 +2,50 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { PlanCatalog } from '../pages/dashboard/PlanCatalog';
+import { OverlayProvider } from '../context/OverlayContext';
 import type { PlanItem } from '../types/api';
-
-describe('Spotify catalog isolation', () => {
-  it('keeps the manual Locket module separate from ordinary Locket and standalone Spotify', () => {
-    const base = { price_vnd: 30000, price_coin: 30, duration_days: 180, supported_platforms: 'all', features: [] };
-    const plans = [
-      { ...base, id: 1, name: 'Ordinary Locket', service_type: 'locket', activation_provider: 'legacy_locket' },
-      { ...base, id: 2, name: 'Photobooth Pro', service_type: 'locket', activation_provider: 'manual_locket' },
-      { ...base, id: 3, name: 'Standalone Spotify', service_type: 'spotify' },
-    ] as PlanItem[];
-    render(<PlanCatalog plans={plans} isLoading={false} onSelectPlan={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold - Photobooth & Spotify Premium' }));
-    expect(screen.getByText('Photobooth Pro')).toBeInTheDocument();
-    expect(screen.queryByText('Ordinary Locket')).not.toBeInTheDocument();
-    expect(screen.queryByText('Standalone Spotify')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold', exact: true }));
-    expect(screen.queryByText('Photobooth Pro')).not.toBeInTheDocument();
+const base = { price_vnd: 30000, price_coin: 30, duration_days: 180, supported_platforms: 'all', features: [] };
+const renderCatalog = (plans: PlanItem[]) => render(<OverlayProvider><PlanCatalog plans={plans} isLoading={false} onSelectPlan={vi.fn()} /></OverlayProvider>);
+describe('Pro catalog and retired sales', () => {
+  it('filters ordinary Locket plans inside the catalog', () => {
+    renderCatalog([{...base, id: 1, name: 'Ordinary Locket', activation_provider: 'legacy_locket'},
+      {...base, id: 4, name: 'Admin Pro plan', activation_provider: 'manual_locket_pro'}] as PlanItem[]);
+    fireEvent.click(screen.getByRole('button', {name: 'Locket Gold'}));
+    expect(screen.getByRole('button', {name: 'Locket Gold'})).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Ordinary Locket')).toBeInTheDocument();
+    expect(screen.queryByText('Admin Pro plan')).not.toBeInTheDocument();
   });
-  it('uses Spotify description, explicit month duration and no Locket device badge', () => {
-    const plan = { id: 77, name: 'Spotify Premium 6 tháng', slug: 'spotify-six', service_type: 'spotify',
-      price_vnd: 60000, price_coin: 60, duration_days: 180, duration_value: 6, duration_unit: 'month',
-      supported_platforms: 'ios', features: [], ios_fulfillment_mode: 'manual_contact', android_fulfillment_mode: 'disabled' } as PlanItem;
-    render(<PlanCatalog plans={[plan]} isLoading={false} onSelectPlan={vi.fn()} />);
-    expect(screen.queryByText(/Gói Locket Gold chính hãng/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Chỉ iOS')).not.toBeInTheDocument();
-    expect(screen.getByText('6 tháng')).toBeInTheDocument();
-    expect(screen.getByText(/Nâng cấp Spotify Premium, không cần mật khẩu/)).toBeInTheDocument();
+  it('shows the Pro module even when there are no plans', () => {
+    renderCatalog([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold Pro 4 in 1' }));
+    expect(screen.getByText('Chưa có gói dịch vụ trong danh mục này.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Spotify Premium' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Photobooth/ })).not.toBeInTheDocument();
+  });
+  it('hides retired plans and shows only admin supplied Pro benefits', () => {
+    renderCatalog([
+      { ...base, id: 1, name: 'Ordinary Locket', activation_provider: 'legacy_locket' },
+      { ...base, id: 2, name: 'Old Photobooth', activation_provider: 'manual_locket' },
+      { ...base, id: 3, name: 'Standalone Spotify', service_type: 'spotify' },
+      { ...base, id: 4, name: 'Admin Pro plan', activation_provider: 'manual_locket_pro' },
+    ] as PlanItem[]);
+    expect(screen.queryByText('Old Photobooth')).not.toBeInTheDocument();
+    expect(screen.queryByText('Standalone Spotify')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold Pro 4 in 1' }));
+    expect(screen.getByText('Admin Pro plan')).toBeInTheDocument();
+    expect(screen.queryByText('Ordinary Locket')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đầy đủ đặc quyền/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết gói Admin Pro plan/ }));
+    expect(screen.queryByText(/toàn bộ quyền lợi VIP/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/gửi DNS/)).not.toBeInTheDocument();
+  });
+  it('keeps an operator supplied long Pro duration finite', () => {
+    renderCatalog([{ ...base, id: 4, name: 'Long Pro plan', duration_days: 4000,
+      activation_provider: 'manual_locket_pro' }] as PlanItem[]);
+    expect(screen.getByText('4.000 ngày')).toBeInTheDocument();
+    expect(screen.queryByText('Vĩnh viễn')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết gói Long Pro plan/ }));
+    expect(screen.getAllByText('4.000 ngày')).toHaveLength(2);
+    expect(screen.queryByText('Vĩnh viễn')).not.toBeInTheDocument();
   });
 });

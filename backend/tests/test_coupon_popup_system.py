@@ -907,6 +907,25 @@ class CouponPopupSystemTestCase(unittest.TestCase):
         self.assertEqual([item["code"] for item in filtered.get_json()["items"]], ["EXHAUSTED_FILTER_ONLY"])
 
     # ==================== 9. DB Migration Idempotency ====================
+    def test_admin_coupon_schedule_can_be_cleared_and_epoch_zero_is_preserved(self):
+        created = self.client.post('/api/admin/coupons', headers=self.admin_headers, json={
+            'code': 'SCHEDULE_CLEAR_AUDIT', 'name': 'Schedule audit',
+            'discount_type': 'percent', 'discount_value': 10,
+            'starts_at': 100, 'ends_at': 200,
+        })
+        self.assertEqual(created.status_code, 201)
+        cid = created.get_json()['coupon']['id']
+        url = f'/api/admin/coupons/{cid}'
+        untouched = self.client.put(url, headers=self.admin_headers, json={'description':'keep schedule'})
+        self.assertEqual(untouched.get_json()['coupon']['ends_at'], 200)
+        cleared = self.client.put(url, headers=self.admin_headers, json={'starts_at':None,'ends_at':None})
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIsNone(cleared.get_json()['coupon']['starts_at'])
+        self.assertIsNone(cleared.get_json()['coupon']['ends_at'])
+        zero = self.client.put(url, headers=self.admin_headers, json={'starts_at':0,'ends_at':200})
+        self.assertEqual(zero.status_code, 200)
+        self.assertEqual(zero.get_json()['coupon']['starts_at'], 0)
+
     def test_db_migration_idempotency(self):
         try:
             db.init()
