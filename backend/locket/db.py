@@ -11,6 +11,7 @@ absent and one-shot imports legacy JSON files into the DB, renaming them to
 *.bak so subsequent restarts do not double-import.
 """
 
+import hmac
 import json
 import math
 import os
@@ -1956,7 +1957,7 @@ def resolve_plan_fulfillment(plan, platform):
         raise ValueError("invalid_platform")
     if plan.get("supported_platforms") not in ("all", platform):
         raise ValueError("platform_not_supported")
-    if plan.get("activation_provider") == "manual_locket":
+    if plan.get("activation_provider") in ("manual_locket", "manual_locket_pro"):
         return "manual_contact"
     mode = plan.get(f"{platform}_fulfillment_mode")
     if not mode:
@@ -1965,7 +1966,29 @@ def resolve_plan_fulfillment(plan, platform):
         raise ValueError("fulfillment_disabled")
     return mode
 
-VALID_ACTIVATION_PROVIDERS = {"legacy_locket", "lunakey", "manual_locket"}
+MANUAL_LOCKET_PROVIDERS = {"manual_locket", "manual_locket_pro"}
+VALID_ACTIVATION_PROVIDERS = {"legacy_locket", "lunakey", *MANUAL_LOCKET_PROVIDERS}
+
+
+def is_retired_plan(plan):
+    """Retired modules remain readable but cannot accept new sales."""
+    return bool(plan and (plan.get("activation_provider") == "manual_locket"
+                         or plan.get("service_type") == "spotify"))
+
+
+def payment_module_retired(conn, payment):
+    """Use immutable order snapshots as well as current plan policy."""
+    if payment["purpose"] != "plan_purchase":
+        return False
+    order = conn.execute("""SELECT activation_provider_snapshot, service_type_snapshot
+        FROM activation_orders WHERE payment_order_id=? ORDER BY id DESC LIMIT 1""",
+        (payment["id"],)).fetchone()
+    if order and (order["activation_provider_snapshot"] == "manual_locket"
+                  or order["service_type_snapshot"] == "spotify"):
+        return True
+    plan = conn.execute("SELECT * FROM plans WHERE id=?", (payment["plan_id"],)).fetchone()
+    return payment.get("service_type") == "spotify" or is_retired_plan(dict(plan) if plan else None)
+
 
 
 def validate_plan_provider(activation_provider, provider_category=None, warranty_months=None,
@@ -1986,7 +2009,7 @@ def validate_plan_provider(activation_provider, provider_category=None, warranty
     return activation_provider
 
 
-def create_plan(name, slug, short_description="", duration_days=30, price_vnd=10000, product_id=None,
+def create_plan(name, slug, short_description="", duration_days=None, price_vnd=None, product_id=None,
                 features=None, supported_platforms='all', is_active=1, is_popular=0,
                 sort_order=0, inventory_status='in_stock', ios_fulfillment_mode=None,
                 android_fulfillment_mode=None, activation_provider='legacy_locket',
@@ -1997,6 +2020,11 @@ def create_plan(name, slug, short_description="", duration_days=30, price_vnd=10
     features can be a list or a JSON string.
     """
     service_type = kwargs.get("service_type", "locket")
+    if is_retired_plan({"service_type": service_type, "activation_provider": activation_provider}):
+        raise ValueError("module_retired")
+    if activation_provider != "manual_locket_pro":
+        duration_days = 30 if duration_days is None else duration_days
+        price_vnd = 10000 if price_vnd is None else price_vnd
     if service_type not in ("locket", "spotify"):
         raise ValueError("invalid service_type")
     if "platform" in kwargs:
@@ -2010,7 +2038,7 @@ def create_plan(name, slug, short_description="", duration_days=30, price_vnd=10
         activation_provider = "legacy_locket"
         ios_fulfillment_mode = "disabled" if supported_platforms == "android" else "manual_contact"
         android_fulfillment_mode = "disabled" if supported_platforms == "ios" else "manual_contact"
-    if activation_provider == "manual_locket":
+    if activation_provider in ("manual_locket", "manual_locket_pro"):
         if service_type != "locket":
             raise ValueError("Manual Locket plans must use service_type=locket")
         ios_fulfillment_mode = "disabled" if supported_platforms == "android" else "manual_contact"
@@ -2099,6 +2127,12 @@ def update_plan(plan_id, **kwargs):
     if not current:
         return False
     service_type = kwargs.get("service_type", current.get("service_type", "locket"))
+    target_provider = kwargs.get("activation_provider", current.get("activation_provider"))
+    if is_retired_plan({"service_type": service_type, "activation_provider": target_provider}):
+        if kwargs.get("is_active") or (not is_retired_plan(current) and kwargs.get("is_active", current["is_active"])):
+            raise ValueError("module_retired")
+    if target_provider == "manual_locket_pro" and service_type != "locket":
+        raise ValueError("Manual Locket plans must use service_type=locket")
     if service_type not in ("locket", "spotify"):
         raise ValueError("invalid service_type")
     if service_type == "spotify":
@@ -2115,7 +2149,7 @@ def update_plan(plan_id, **kwargs):
         kwargs.update(activation_provider="legacy_locket",
             ios_fulfillment_mode="disabled" if target_platform == "android" else "manual_contact",
             android_fulfillment_mode="disabled" if target_platform == "ios" else "manual_contact")
-    if kwargs.get("activation_provider", current.get("activation_provider")) == "manual_locket":
+    if kwargs.get("activation_provider", current.get("activation_provider")) in ("manual_locket", "manual_locket_pro"):
         target_platform = kwargs.get("supported_platforms", current["supported_platforms"])
         kwargs.update(ios_fulfillment_mode="disabled" if target_platform == "android" else "manual_contact",
                       android_fulfillment_mode="disabled" if target_platform == "ios" else "manual_contact",
@@ -2257,7 +2291,7 @@ def get_plan_by_slug(slug, public=True):
 def list_active_plans():
     conn = get_conn()
     rows = conn.execute(
-        "SELECT * FROM plans WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"
+        "SELECT * FROM plans WHERE is_active = 1 AND activation_provider != 'manual_locket' AND service_type != 'spotify' ORDER BY sort_order ASC, id ASC"
     ).fetchall()
     return [_format_plan_row(r, public=True) for r in rows]
 
@@ -2931,6 +2965,10 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code=None, new_t
             conn.execute("COMMIT")
             return ("ok", get_payment_order_by_id(netflix_order["payment_order_id"] if netflix_order else prior_renewal["id"]))
 
+        if payment_module_retired(conn, row):
+            conn.execute("ROLLBACK")
+            return ("module_retired", "module_retired")
+
         st = row["status"]
         if st == "paid":
             conn.execute("ROLLBACK")
@@ -3178,7 +3216,8 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
                                    provider_category=None, warranty_months=None,
                                    warranty_policy=None, provider_uid=None,
                                    provider_username=None, provider_profile_json=None,
-                                   request_fingerprint=None, validated_service_type=None, spotify_uid=None):
+                                   request_fingerprint=None, validated_service_type=None, spotify_uid=None,
+                                   review_token=None):
     """Debit Coin and create exactly one activation order in one transaction.
 
     The fulfillment mode is resolved again from the persisted plan so callers
@@ -3190,8 +3229,46 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
 
     conn = get_conn()
     now = time.time()
+    from .checkout_review import (PurchaseReviewError, activation_sale_block,
+                                  activation_terms, read_review, review_enabled, verify_review)
     try:
         conn.execute("BEGIN IMMEDIATE")
+        # Recover a committed order before checking current sale policy, lookup
+        # state, balance or the review token. A concurrent retry may have passed
+        # the route's replay read before the first request committed.
+        normalized_coupon_code = None
+        if coupon_code:
+            from . import coupon_service
+            try:
+                normalized_coupon_code = coupon_service.normalize_code(coupon_code)
+            except ValueError as exc:
+                conn.execute("ROLLBACK")
+                return ("coupon_error", {"error": "invalid_code_format", "msg": str(exc)})
+        existing_tx = conn.execute("SELECT * FROM wallet_transactions WHERE idempotency_key = ?",
+                                  (idempotency_key,)).fetchone()
+        if existing_tx:
+            existing_order = None
+            if existing_tx["reference_type"] == "activation_order" and existing_tx["reference_id"]:
+                existing_order = conn.execute("SELECT * FROM activation_orders WHERE id = ?",
+                                             (existing_tx["reference_id"],)).fetchone()
+            expected = (existing_order is not None
+                and existing_tx["user_id"] == user_id and existing_order["user_id"] == user_id
+                and existing_order["plan_id"] == plan_id and existing_order["platform"] == platform
+                and (existing_order["coupon_code_snapshot"] or "") == (normalized_coupon_code or ""))
+            if expected and request_fingerprint and existing_order["request_fingerprint"]:
+                expected = hmac.compare_digest(existing_order["request_fingerprint"], request_fingerprint)
+            elif expected:
+                expected = (existing_order["fulfillment_mode_snapshot"] == fulfillment_mode
+                    and (existing_order["locket_username"] or "") == (locket_username or "").strip()
+                    and (existing_order["spotify_uid"] or "") == (spotify_uid or "")
+                    and (existing_order["contact_zalo"] or "") == (contact_zalo or "").strip()
+                    and (existing_order["contact_facebook"] or "") == (contact_facebook or "").strip())
+            if not expected:
+                conn.execute("ROLLBACK")
+                return ("idempotency_conflict", "idempotency_key_reused_with_different_payload")
+            conn.execute("COMMIT")
+            return ("idempotent", {"order": dict(existing_order), "remaining_balance": existing_tx["balance_after"]})
+
         plan_row = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
         if not plan_row or not plan_row["is_active"]:
             conn.execute("ROLLBACK")
@@ -3219,15 +3296,11 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             return ("error", "platform_not_supported")
 
         resolved_mode = resolve_plan_fulfillment(plan, platform)
-        if fulfillment_mode != resolved_mode:
-            conn.execute("ROLLBACK")
-            return ("error", "fulfillment_mode_mismatch")
+        mode_mismatch = fulfillment_mode != resolved_mode
 
         # Provider is derived from the persisted plan, never from the client.
         plan_provider = plan.get("activation_provider") or "legacy_locket"
-        if provider is not None and provider != plan_provider:
-            conn.execute("ROLLBACK")
-            return ("error", "provider_mismatch")
+        provider_mismatch = provider is not None and provider != plan_provider
         provider = plan_provider
         if provider == "lunakey":
             # The caller passes the provider category already resolved against
@@ -3246,7 +3319,12 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
         # IN-FLIGHT activation order (prevents race where two concurrent purchases
         # pass the route-level check). Completed/failed/cancelled orders are allowed
         # for renewal (but will still be blocked by _gold_block_error if live Gold).
-        if locket_username and str(locket_username).strip():
+        if provider == "manual_locket_pro":
+            duplicate, _ = has_in_flight_order_for_pro_recipient(locket_username)
+            if duplicate:
+                conn.execute("ROLLBACK")
+                return ("gold_blocked", {"error": "duplicate_in_progress", "msg": "Đơn của tài khoản này đang được xử lý."})
+        elif locket_username and str(locket_username).strip():
             key = str(locket_username).strip().lower()
             prior = conn.execute(
                 """SELECT id, status FROM activation_orders
@@ -3271,49 +3349,9 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
                 conn.execute("ROLLBACK")
                 return ("gold_blocked", {"error": "duplicate_in_progress", "msg": "Đơn của tài khoản này đang được xử lý."})
 
-        # Normalize the requested code before the idempotency lookup. A replay
-        # must return the original order even if the coupon has since expired,
-        # been disabled, reached its quota, or had its discount edited.
-        normalized_coupon_code = None
-        if coupon_code:
-            from . import coupon_service
-            try:
-                normalized_coupon_code = coupon_service.normalize_code(coupon_code)
-            except ValueError as exc:
-                conn.execute("ROLLBACK")
-                return ("coupon_error", {"error": "invalid_code_format", "msg": str(exc)})
-
-        existing_tx = conn.execute(
-            "SELECT * FROM wallet_transactions WHERE idempotency_key = ?",
-            (idempotency_key,),
-        ).fetchone()
-        if existing_tx:
-            existing_order = None
-            if existing_tx["reference_type"] == "activation_order" and existing_tx["reference_id"]:
-                existing_order = conn.execute(
-                    "SELECT * FROM activation_orders WHERE id = ?",
-                    (existing_tx["reference_id"],),
-                ).fetchone()
-            expected = (
-                existing_order
-                and existing_order["user_id"] == user_id
-                and existing_order["plan_id"] == plan_id
-                and existing_order["platform"] == platform
-                and existing_order["fulfillment_mode_snapshot"] == resolved_mode
-                and (existing_order["locket_username"] or "") == (locket_username or "").strip()
-                and (existing_order["spotify_uid"] or "") == (spotify_uid or "")
-                and (existing_order["contact_zalo"] or "") == (contact_zalo or "").strip()
-                and (existing_order["contact_facebook"] or "") == (contact_facebook or "").strip()
-                and (existing_order["coupon_code_snapshot"] or "") == (normalized_coupon_code or "")
-            )
-            if not expected:
-                conn.execute("ROLLBACK")
-                return ("idempotency_conflict", "idempotency_key_reused_with_different_payload")
-            conn.execute("COMMIT")
-            return ("idempotent", {
-                "order": dict(existing_order),
-                "remaining_balance": existing_tx["balance_after"],
-            })
+        if is_retired_plan(plan):
+            conn.execute("ROLLBACK")
+            return ("error", "module_retired")
 
         if spotify_uid and conn.execute("""SELECT 1 FROM activation_orders
             WHERE service_type_snapshot='spotify' AND spotify_uid=? AND status IN ('paid','processing')""", (spotify_uid,)).fetchone():
@@ -3321,14 +3359,17 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             return ('error', 'duplicate_in_progress')
 
         # Resolve coupon quote only for a new purchase.
+        read_review(review_token, user_id)
         coupon_info = None
         quote = None
         if normalized_coupon_code:
             from . import coupon_service
             is_valid, c_dict, q_dict, err_code, err_msg = coupon_service.validate_and_quote_coupon(
-                conn, normalized_coupon_code, plan_id, user_id, now=now
+                conn, normalized_coupon_code, plan_id, user_id, now=now, read_only=True
             )
             if not is_valid:
+                if review_token is not None:
+                    raise PurchaseReviewError("PURCHASE_REVIEW_CHANGED", 409)
                 conn.execute("ROLLBACK")
                 return ("coupon_error", {"error": err_code, "msg": err_msg})
             coupon_info = c_dict
@@ -3342,6 +3383,16 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
         disc_coin = quote["discount_coin"] if quote else 0
         coupon_id = coupon_info["id"] if coupon_info else None
         coupon_code_snapshot = coupon_info["code"] if coupon_info else None
+
+        if review_enabled(review_token):
+            user = dict(conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
+            activation_sale_block(plan, user)
+            verify_review(review_token, user_id, activation_terms(plan, "coin", platform,
+                (locket_username or "").strip(), contact_zalo, contact_facebook,
+                provider_uid=provider_uid, quote=quote, coupon_code=normalized_coupon_code))
+        if mode_mismatch or provider_mismatch:
+            conn.execute("ROLLBACK")
+            return ("error", "fulfillment_mode_mismatch" if mode_mismatch else "provider_mismatch")
 
         wallet = conn.execute(
             "SELECT balance_coin FROM wallets WHERE user_id = ?", (user_id,)
@@ -3433,6 +3484,10 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
         ).fetchone()
         conn.execute("COMMIT")
         return ("ok", {"order": dict(order), "remaining_balance": balance_after})
+    except PurchaseReviewError as exc:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        return ("review_error", {"error": exc.code, "msg": exc.message, "status": exc.status})
     except ValueError as exc:
         try:
             conn.execute("ROLLBACK")
@@ -3594,6 +3649,40 @@ def has_prior_activation_for_locket_username(username):
     if history:
         return (True, hist_order)
     return (False, None)
+
+
+def has_in_flight_order_for_pro_recipient(recipient):
+    """Compare locally known profile aliases without changing order snapshots.
+
+    Share URLs are opaque and case sensitive: their token is never treated as
+    a username. This helper runs both before and under purchase write locks.
+    """
+    from .manual_locket_service import normalize_pro_recipient
+
+    canonical = normalize_pro_recipient(recipient)
+    conn = get_conn()
+    if canonical.startswith("https://locket.camera/links/"):
+        predicate, values = "locket_username=?", (canonical,)
+    else:
+        handle = canonical.removeprefix("https://locket.cam/").lower()
+        aliases = [handle, "@" + handle]
+        for prefix in ("locket.cam/", "www.locket.cam/", "https://locket.cam/", "https://www.locket.cam/"):
+            aliases.extend((prefix + handle, prefix + handle + "/"))
+        predicate = "LOWER(locket_username) IN (" + ",".join("?" for _ in aliases) + ")"
+        values = tuple(aliases)
+    row = conn.execute(
+        "SELECT id,status,locket_username,created_at FROM activation_orders WHERE " + predicate +
+        " AND service_type_snapshot='locket' AND status IN ('paid','awaiting_queue','queued','processing')"
+        " ORDER BY id DESC LIMIT 1", values).fetchone()
+    if row:
+        return True, dict(row)
+    if not canonical.startswith("https://locket.camera/links/"):
+        row = conn.execute("SELECT client_id,status FROM queue_requests WHERE LOWER(username) IN (" +
+            ",".join("?" for _ in values) + ") AND status IN ('waiting','processing') ORDER BY added_at DESC LIMIT 1",
+            values).fetchone()
+        if row:
+            return True, {"queue_client_id": row["client_id"], "status": row["status"]}
+    return False, None
 
 
 def has_in_flight_order_for_locket_username(username):

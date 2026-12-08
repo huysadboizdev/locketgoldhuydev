@@ -40,6 +40,8 @@ describe('Admin compact navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mở menu' }));
     const dialog = await screen.findByRole('dialog', { name: 'Điều hướng quản trị' });
     expect(within(dialog).getByRole('button', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page');
+    expect(within(dialog).getByRole('button', { name: 'Đơn Locket thủ công' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Netflix & Locket key' })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Người dùng' }));
     expect(select).toHaveBeenCalledWith('users');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

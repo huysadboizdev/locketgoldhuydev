@@ -704,11 +704,13 @@ export const AdminCoupons: React.FC = () => {
               <input id="admin-admincoupons-1"
                 type="text"
                 value={formCode}
+                readOnly={!!editingCoupon}
                 onChange={(e) => setFormCode(e.target.value.toUpperCase())}
                 placeholder="VD: GOLDVIP, SALE50"
                 required
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 font-mono font-bold text-amber-400 uppercase placeholder-zinc-600 focus:outline-none focus:border-amber-500"
               />
+              {editingCoupon && <p className="mt-1 text-[11px] text-zinc-400">Mã đã tạo được giữ nguyên. Muốn dùng mã khác, hãy tạo mã mới.</p>}
             </div>
 
             <div>
@@ -873,8 +875,9 @@ export const AdminCoupons: React.FC = () => {
           {/* Row 6: Applicable Plans Multiselect */}
           <div>
             <label className="block font-bold text-zinc-300 mb-1">
-              Gói dịch vụ được áp dụng (Không chọn = Áp dụng tất cả các gói)
+              Gói dịch vụ được áp dụng (Không chọn = Tất cả gói trong danh sách này)
             </label>
+            <p className="mb-2 text-[11px] text-zinc-400">Mã dùng cho mua gói dịch vụ như Locket Gold Pro. Không áp dụng nạp ví hoặc cửa hàng key Netflix/Locket.</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
               {availablePlans.map((plan) => {
                 const isChecked = formPlanIds.includes(plan.id);

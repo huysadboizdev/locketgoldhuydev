@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { SeasonalBanner } from '../features/seasonal/SeasonalDecor';
+import { SeasonalEffects } from '../features/seasonal/SeasonalEffects';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -11,14 +13,13 @@ import {
   fetchUserOrders,
 } from '../api/endpoints';
 import { OverviewView } from './dashboard/OverviewView';
-import { fetchSpotifyPlans, fetchSpotifyOrders } from '../api/spotify';
+import { fetchSpotifyOrders } from '../api/spotify';
 import { ActivationWizard } from './dashboard/ActivationWizard';
 import { WalletView } from './dashboard/WalletView';
 import { OrdersView } from './dashboard/OrdersView';
 import { FeedbackView } from './dashboard/FeedbackView';
 import { ThemeToggle } from '../components/layout/ThemeToggle';
 import { PostServiceReviewPrompt } from '../components/reviews/PostServiceReviewPrompt';
-import { SupportLauncher } from '../components/support/SupportLauncher';
 import { useReviews } from '../hooks/useReviews';
 import { useToast } from '../hooks/useToast';
 import { useOverlay } from '../context/OverlayContext';
@@ -36,11 +37,12 @@ import {
   MessageSquareHeart,
   Apple,
   Tv,
+  Crown,
 } from 'lucide-react';
 
-export type DashboardTab = 'overview' | 'wizard' | 'netflix' | 'wallet' | 'orders' | 'dns' | 'feedback' | 'account';
+export type DashboardTab = 'overview' | 'wizard' | 'locket' | 'netflix' | 'wallet' | 'orders' | 'dns' | 'feedback' | 'account';
 
-const DASHBOARD_TABS: DashboardTab[] = ['overview', 'wizard', 'netflix', 'wallet', 'orders', 'dns', 'feedback', 'account'];
+const DASHBOARD_TABS: DashboardTab[] = ['overview', 'wizard', 'locket', 'netflix', 'wallet', 'orders', 'dns', 'feedback', 'account'];
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -88,8 +90,8 @@ export const DashboardPage: React.FC = () => {
   const loadPlans = useCallback(async () => {
     setIsLoadingPlans(true);
     try {
-      const results = await Promise.allSettled([fetchPlans(), fetchSpotifyPlans()]);
-      setPlans(results.flatMap((r) => r.status === 'fulfilled' && r.value?.success ? r.value.plans : []));
+      const result = await fetchPlans();
+      setPlans(result.success ? result.plans : []);
     } catch {}
     finally {
       setIsLoadingPlans(false);
@@ -207,6 +209,7 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="gold-page min-h-[100dvh] flex flex-col bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors">
+      <SeasonalEffects />
       <div className="gold-ambient pointer-events-none" aria-hidden="true" />
 
       {/* Top Navbar */}
@@ -326,6 +329,15 @@ export const DashboardPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => handleTabChange('locket')}
+            className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition-all ${activeTab === 'locket' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-white'}`}
+          >
+            <Crown className="h-4 w-4" />
+            <span>Locket Gold</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => handleTabChange('wizard')}
             className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition-all ${
               activeTab === 'wizard'
@@ -335,7 +347,7 @@ export const DashboardPage: React.FC = () => {
           >
             <div className="flex items-center gap-2.5">
               <Zap className="h-4 w-4" />
-              <span>Gói Locket Gold</span>
+              <span>Locket Gold Pro 4 in 1</span>
             </div>
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold">
               HOT
@@ -440,7 +452,8 @@ export const DashboardPage: React.FC = () => {
 
         {/* Content Area */}
         <main className="flex-1 min-w-0 min-h-[calc(100dvh-5.75rem)] rounded-[26px] sm:rounded-[30px] border border-amber-500/15 bg-white/55 dark:bg-zinc-900/45 p-3.5 sm:p-5 lg:p-6 pb-20 md:pb-6 shadow-[0_22px_70px_rgba(141,99,7,0.07)] backdrop-blur-sm">
-          <div key={activeTab} className="gold-rise">
+          <SeasonalBanner compact />
+          <div key={activeTab === 'locket' || activeTab === 'netflix' ? 'keyshop' : activeTab} className="gold-rise">
           {activeTab === 'overview' && (
             <OverviewView
               userDisplayName={user?.display_name || user?.username || 'Bạn'}
@@ -455,11 +468,15 @@ export const DashboardPage: React.FC = () => {
 
           {activeTab === 'wizard' && (
             <ActivationWizard
+              currentUserId={user?.id}
               plans={plans}
               isLoadingPlans={isLoadingPlans}
               userCoinBalance={coinBalance}
               onRefreshWallet={loadBalance}
               onGoToTopup={handleGoToTopup}
+              serviceScope={searchParams.get('service') === 'pro' ? 'pro' : undefined}
+              includeLocketKeys
+              onGoToOrders={() => handleTabChange('orders')}
               onOrderCreated={() => {
                 loadOrdersSummary();
                 loadBalance();
@@ -467,7 +484,9 @@ export const DashboardPage: React.FC = () => {
             />
           )}
 
-          {activeTab === 'netflix' && <NetflixStore onBalanceChanged={() => loadBalance(true)} />}
+          {(activeTab === 'locket' || activeTab === 'netflix') && (
+            <NetflixStore productType={activeTab} onBalanceChanged={() => loadBalance(true)} onGoToOrders={() => handleTabChange('orders')} />
+          )}
 
           {activeTab === 'wallet' && (
             <WalletView
@@ -479,7 +498,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {activeTab === 'orders' && (
-            <OrdersView />
+            <OrdersView onBalanceChanged={() => loadBalance(true)} />
           )}
 
           {activeTab === 'dns' && (
@@ -538,14 +557,13 @@ export const DashboardPage: React.FC = () => {
         onDelete={reviewState.deleteReview}
       />
 
-      <SupportLauncher />
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
         aria-label="Thanh điều hướng di động"
       >
-        <div className="grid grid-cols-6 h-14 px-1">
+        <div className="grid grid-cols-7 h-14 px-1">
           <button
             type="button"
             onClick={() => handleTabChange('overview')}
@@ -561,6 +579,16 @@ export const DashboardPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => handleTabChange('locket')}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${activeTab === 'locket' ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-zinc-500'}`}
+          >
+            <Crown className="h-4 w-4" />
+            <span>Locket Gold</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Locket Gold Pro 4 in 1"
             onClick={() => handleTabChange('wizard')}
             className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${
               activeTab === 'wizard'
@@ -569,7 +597,7 @@ export const DashboardPage: React.FC = () => {
             }`}
           >
             <Zap className="h-4 w-4" />
-            <span>Gói Gold</span>
+            <span>Pro 4 in 1</span>
           </button>
 
           <button

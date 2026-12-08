@@ -6,6 +6,7 @@ import threading
 import time
 
 import requests
+from .catalog import NETFLIX_PLANS, valid_plan_code
 
 
 ORIGIN = "https://lunakey.net"
@@ -104,16 +105,16 @@ class NetflixClient:
     def balance(self):
         return self._request("GET", "/api/netflix/balance")
 
-    def buy(self, plan_code, request_id):
+    def buy(self, plan_code, request_id, *, product_type="netflix"):
         data = self._request("POST", "/api/netflix/buy", payload={
             "plan": plan_code, "quantity": 1, "request_id": request_id,
         })
         order = self._response_data(data, "invalid_buy_response", unclear=True).get("order")
         if not isinstance(order, dict):
             raise ProviderError("invalid_buy_response", unclear=True)
-        return self._validate_order(order, plan_code, request_id)
+        return self._validate_order(order, plan_code, request_id, product_type=product_type)
 
-    def get_order(self, request_id, plan_code):
+    def get_order(self, request_id, plan_code, *, product_type="netflix"):
         from urllib.parse import quote
         try:
             data = self._request("GET", "/api/netflix/order?request_id=" + quote(request_id, safe=""))
@@ -126,18 +127,20 @@ class NetflixClient:
             return None
         if not isinstance(order, dict):
             raise ProviderError("invalid_order_response", unclear=True)
-        return self._validate_order(order, plan_code, request_id)
+        return self._validate_order(order, plan_code, request_id, product_type=product_type)
 
     @staticmethod
-    def _validate_order(order, plan_code, request_id):
-        if plan_code not in {"1m", "3m", "6m", "12m"}:
+    def _validate_order(order, plan_code, request_id, *, product_type="netflix"):
+        if (not valid_plan_code(plan_code) or product_type not in ("netflix", "locket") or
+                (product_type == "netflix" and plan_code not in NETFLIX_PLANS) or
+                (product_type == "locket" and plan_code in NETFLIX_PLANS)):
             raise ProviderError("invalid_plan")
         keys = order.get("keys")
         if (order.get("plan") != plan_code or order.get("request_id") != request_id or
                 order.get("quantity") != 1 or not isinstance(keys, list) or len(keys) != 1 or
                 not isinstance(keys[0], str) or not keys[0].strip()):
             raise ProviderError("provider_order_mismatch", unclear=True)
-        if order.get("product") != "netflix":
+        if order.get("product") != product_type:
             raise ProviderError("provider_product_mismatch", unclear=True)
         return {"order_id": order.get("order_id"), "trans_id": order.get("trans_id"),
                 "keys": [keys[0].strip()]}

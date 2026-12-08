@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
+import { MANUAL_LOCKET_PRO_WAIT_MESSAGE, isPlanAvailableForNewSale } from '../../utils/manualLocket';
 import { SPOTIFY_DESCRIPTION, formatSpotifyDuration } from '../../utils/spotify';
 import { PlanItem } from '../../types/api';
 import { ModalPortal } from '../../components/common/ModalPortal';
@@ -22,6 +22,7 @@ interface PlanDetailsModalProps {
   onClose: () => void;
   onSelect: (plan: PlanItem) => void;
   isSelected?: boolean;
+  selectionDisabled?: boolean;
 }
 
 export const formatVND = (price: number): string => {
@@ -32,7 +33,8 @@ export const formatCoin = (coin: number): string => {
   return `${new Intl.NumberFormat('vi-VN').format(coin || 0)} Coin`;
 };
 
-export const formatDuration = (days: number): string => {
+export const formatDuration = (days: number, provider?: string): string => {
+  if (provider === 'manual_locket_pro') return `${new Intl.NumberFormat('vi-VN').format(days)} ngày`;
   if (!days || days <= 0) return 'Không giới hạn';
   if (days >= 3650) return 'Vĩnh viễn';
   return `${new Intl.NumberFormat('vi-VN').format(days)} ngày`;
@@ -44,6 +46,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
   onClose,
   onSelect,
   isSelected = false,
+  selectionDisabled = false,
 }) => {
   const primaryButtonRef = useRef<HTMLButtonElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -51,12 +54,12 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
   const isOutOfStock = plan?.inventory_status === 'out_of_stock';
   const isPopular = Boolean(plan?.is_popular);
 
-  if (!isOpen || !plan) {
+  if (!isOpen || !plan || !isPlanAvailableForNewSale(plan)) {
     return null;
   }
 
   const handleSelect = () => {
-    if (isOutOfStock || isProcessing) return;
+    if (isOutOfStock || isProcessing || selectionDisabled) return;
     setIsProcessing(true);
     try {
       onSelect(plan);
@@ -161,7 +164,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
 
         {/* Modal Body - Scrollable */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
-          {plan.activation_provider === 'manual_locket' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_WAIT_MESSAGE}</p>}
+          {plan.activation_provider === 'manual_locket_pro' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_PRO_WAIT_MESSAGE}</p>}
           {/* Price & Term Highlight Card */}
           <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] dark:bg-amber-500/[0.07] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -187,7 +190,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
                 <span className="text-zinc-400">·</span>
                 <span className="inline-flex items-center gap-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 font-medium">
                   <Calendar className="h-3.5 w-3.5 text-zinc-400" />
-                  <span>{plan.service_type === 'spotify' ? formatSpotifyDuration(plan) : formatDuration(plan.duration_days)}</span>
+                  <span>{plan.service_type === 'spotify' ? formatSpotifyDuration(plan) : formatDuration(plan.duration_days, plan.activation_provider)}</span>
                 </span>
               </div>
             </div>
@@ -200,7 +203,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
                 <ShieldCheck className="h-4 w-4 text-amber-500" />
                 <span>Toàn bộ quyền lợi gói cước ({features.length})</span>
               </h3>
-              <span className="text-[11px] text-zinc-400">Kích hoạt trực tiếp</span>
+              <span className="text-[11px] text-zinc-400">{plan.activation_provider === 'manual_locket_pro' ? 'Admin xử lý' : 'Kích hoạt trực tiếp'}</span>
             </div>
 
             {features.length > 0 ? (
@@ -219,7 +222,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </ul>
             ) : (
               <div className="rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 p-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
-                {plan.service_type === 'spotify' ? 'Nâng cấp Spotify Premium. Thời gian xử lý dự kiến 30 phút đến 1 giờ sau thanh toán.' : 'Gói dịch vụ đã bao gồm toàn bộ quyền lợi VIP Locket Gold cao cấp.'}
+                {plan.activation_provider === 'manual_locket_pro' ? 'Chưa có thông tin quyền lợi bổ sung.' : plan.service_type === 'spotify' ? 'Nâng cấp Spotify Premium. Thời gian xử lý dự kiến 30 phút đến 1 giờ sau thanh toán.' : 'Gói dịch vụ đã bao gồm toàn bộ quyền lợi VIP Locket Gold cao cấp.'}
               </div>
             )}
           </div>
@@ -239,7 +242,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
             ref={primaryButtonRef}
             data-autofocus={!isOutOfStock ? 'true' : undefined}
             type="button"
-            disabled={isOutOfStock || isProcessing}
+            disabled={isOutOfStock || isProcessing || selectionDisabled}
             onClick={handleSelect}
             className={`w-full sm:w-auto px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
               isOutOfStock

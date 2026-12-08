@@ -1,0 +1,8 @@
+.login-notice-admin-preview{box-sizing:border-box;width:100%;max-width:36rem;margin-inline:auto;border:1px solid #ddc79f;border-radius:1.5rem;background:#fffcf5;color:#30261d;padding:1.25rem;text-align:center;overflow-wrap:anywhere;box-shadow:0 10px 30px #3a261d12}
+.login-notice-admin-preview[data-preview-mobile=true]{max-width:22rem}
+.login-notice-admin-preview[data-preview-dark=true]{background:#18181b;color:#fafafa;border-color:#6c5937}
+.login-notice-admin-preview h5{font-size:1.25rem;font-weight:800;margin:.75rem 0}
+.login-notice-admin-preview-message{white-space:pre-line;font-size:.875rem;line-height:1.7;max-height:18rem;overflow:auto}
+.login-notice-admin-preview-label{font-size:.7rem;line-height:1.5;opacity:.75;margin:.75rem 0}
+.login-notice-admin-preview-coupon{margin:1rem 0;padding:1rem;border:1px dashed #b58735;border-radius:1rem;font-size:.8rem;line-height:1.6}
+.login-notice-admin-preview button{display:block;min-height:44px;width:100%;border-radius:.75rem;background:#e5b65d;color:#30261d;padding:.75rem;font-size:.8rem;font-weight:700;margin-top:.75rem;cursor:default}

@@ -109,6 +109,8 @@ def validate_and_quote_coupon(
     plan_id: int,
     user_id: int,
     now: Optional[float] = None,
+    *,
+    read_only: bool = False,
 ) -> Tuple[bool, Optional[Dict[str, Any]], Optional[Dict[str, int]], Optional[str], Optional[str]]:
     """Validate coupon eligibility and compute quote.
 
@@ -123,7 +125,8 @@ def validate_and_quote_coupon(
     now_ts = time.time() if now is None else now
 
     # Sweep overdue reservations first so released slots are immediately available
-    sweep_expired_reservations(conn, now_ts)
+    if not read_only:
+        sweep_expired_reservations(conn, now_ts)
 
     # 1. Fetch coupon
     row = conn.execute(
@@ -181,8 +184,9 @@ def validate_and_quote_coupon(
     if limit_total is not None and limit_total > 0:
         total_used_row = conn.execute(
             """SELECT COUNT(*) as cnt FROM coupon_redemptions
-               WHERE coupon_id = ? AND status IN ('reserved', 'redeemed')""",
-            (coupon["id"],),
+               WHERE coupon_id = ? AND (status = 'redeemed'
+                   OR (status = 'reserved' AND (expires_at IS NULL OR expires_at >= ?)))""",
+            (coupon["id"], now_ts),
         ).fetchone()
         total_used = total_used_row["cnt"] if total_used_row else 0
         if total_used >= limit_total:
@@ -193,8 +197,9 @@ def validate_and_quote_coupon(
     if limit_user is not None and limit_user > 0 and user_id:
         user_used_row = conn.execute(
             """SELECT COUNT(*) as cnt FROM coupon_redemptions
-               WHERE coupon_id = ? AND user_id = ? AND status IN ('reserved', 'redeemed')""",
-            (coupon["id"], user_id),
+               WHERE coupon_id = ? AND user_id = ? AND (status = 'redeemed'
+                   OR (status = 'reserved' AND (expires_at IS NULL OR expires_at >= ?)))""",
+            (coupon["id"], user_id, now_ts),
         ).fetchone()
         user_used = user_used_row["cnt"] if user_used_row else 0
         if user_used >= limit_user:

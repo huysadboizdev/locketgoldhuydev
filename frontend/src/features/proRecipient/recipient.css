@@ -1,0 +1,4 @@
+.pro-recipient-form { min-width:0; }
+.pro-recipient-help-toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:10px 14px; border-radius:12px; border:1px solid var(--season-line,#e4d5ad); background:var(--season-surface,#fffcf2); color:var(--season-accent,#8a5b00); }
+.pro-recipient-help-toggle:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.dark .pro-recipient-help-toggle { background:var(--season-surface,#202024); border-color:var(--season-line,#45454d); }

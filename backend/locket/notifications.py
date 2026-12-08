@@ -150,7 +150,9 @@ def _order_message(
         lines.append(f"<b>Hồ sơ Spotify:</b> https://open.spotify.com/user/{quote(str(uid), safe='')}")
         lines.append('<b>Thời gian xử lý:</b> 30 phút–1 giờ')
     elif order.get("locket_username"):
-        lines.append(f"<b>Locket:</b> @{_escape(order.get('locket_username'))}")
+        recipient = str(order["locket_username"])
+        label = recipient if recipient.startswith(("https://", "http://")) else f"@{recipient}"
+        lines.append(f"<b>Locket:</b> {_escape(label)}")
     if needs_admin:
         lines.extend(
             [

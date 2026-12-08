@@ -177,7 +177,7 @@ export interface AdminActivationOrder {
   created_at: number;
   updated_at: number;
   // Provider (LunaKey) snapshot + job state (admin-only view).
-  activation_provider_snapshot?: 'legacy_locket' | 'lunakey' | 'manual_locket';
+  activation_provider_snapshot?: 'legacy_locket' | 'lunakey' | 'manual_locket' | 'manual_locket_pro';
   provider_category_snapshot?: string | null;
   warranty_months_snapshot?: number | null;
   warranty_policy_snapshot?: string | null;
@@ -238,7 +238,7 @@ export interface AdminPlanItem {
   inventory_status: 'in_stock' | 'out_of_stock';
   ios_fulfillment_mode: 'auto_activation' | 'manual_contact' | 'disabled';
   android_fulfillment_mode: 'apk_download' | 'manual_contact' | 'disabled';
-  activation_provider?: 'legacy_locket' | 'lunakey' | 'manual_locket';
+  activation_provider?: 'legacy_locket' | 'lunakey' | 'manual_locket' | 'manual_locket_pro';
   provider_category?: string | null;
   warranty_months?: number | null;
   warranty_policy?: string | null;

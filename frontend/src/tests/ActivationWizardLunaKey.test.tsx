@@ -3,10 +3,13 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivationWizard } from '../pages/dashboard/ActivationWizard';
 import { OverlayProvider } from '../context/OverlayContext';
-import { purchaseSpotifyWithCoin, fetchSpotifyOrder } from '../api/spotify';
 vi.mock('../api/spotify', () => ({ purchaseSpotifyWithCoin: vi.fn(), fetchSpotifyOrder: vi.fn(), createSpotifyPayment: vi.fn(), fetchSpotifyPaymentStatus: vi.fn(), cancelSpotifyPayment: vi.fn(), renewSpotifyPayment: vi.fn() }));
 import { ToastProvider } from '../context/ToastContext';
 import type { PlanItem } from '../types/api';
+import {fetchPurchaseReview} from '../api/checkoutReview';
+import {makeReview} from './purchaseReviewTestSupport';
+import {savePendingOffer} from '../features/loginNotice/offer';
+vi.mock('../api/checkoutReview', () => ({fetchPurchaseReview: vi.fn()}));
 import {
   fetchGoldCheck,
   fetchOrderDetail,
@@ -14,6 +17,7 @@ import {
   fetchUserInfo,
   lunakeyLookup,
   purchasePlanWithCoin,
+  validateCoupon,
 } from '../api/endpoints';
 
 vi.mock('../api/endpoints', () => ({
@@ -72,11 +76,12 @@ const legacyPlan: PlanItem = {
   activation_provider: 'legacy_locket',
 };
 
-const renderWizard = (plans: PlanItem[]) => render(
+const renderWizard = (plans: PlanItem[],currentUserId?:number) => render(
   <ToastProvider>
     <OverlayProvider>
       <ActivationWizard
         plans={plans}
+        currentUserId={currentUserId}
         isLoadingPlans={false}
         userCoinBalance={100}
         onRefreshWallet={vi.fn()}
@@ -106,17 +111,55 @@ const clickVerify = () => fireEvent.click(screen.getByRole('button', { name: /Tr
 describe('ActivationWizard LunaKey behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchPurchaseReview).mockImplementation(async (draft) => ({success: true, review: makeReview(draft)}));
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
+  it('ignores a coupon quote for an old plan after selecting a different Pro plan', async () => {
+    const first = {...legacyPlan,id:991,name:'Coupon Pro A',activation_provider:'manual_locket_pro',ios_fulfillment_mode:'manual_contact'} as PlanItem;
+    const second = {...first,id:992,name:'Coupon Pro B',price_vnd:30000,price_coin:30};
+    let finish!: (value:any)=>void;
+    vi.mocked(validateCoupon).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    renderWizard([first,second]);
+    const reachPayment = async (name:string) => {
+      await selectPlan(name);
+      enterUsername('coupon.buyer');
+      fireEvent.click(screen.getByRole('button',{name:/Tiếp tục.*liên hệ/}));
+      fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/),{target:{value:'0912345678'}});
+      fireEvent.click(screen.getByRole('button',{name:/Tiếp tục thanh toán/}));
+    };
+    await reachPayment('Coupon Pro A');
+    fireEvent.change(screen.getByPlaceholderText(/Nhập mã ưu đãi/),{target:{value:'OLDQUOTE'}});
+    fireEvent.click(screen.getByRole('button',{name:'Áp dụng',exact:true}));
+    expect(validateCoupon).toHaveBeenCalledWith('OLDQUOTE',991);
+    for(let n=0;n<3;n++) await act(async()=>{fireEvent.click(screen.getByRole('button',{name:/Quay lại/}));});
+    await reachPayment('Coupon Pro B');
+    await act(async()=>finish({success:true,valid:true,code:'OLDQUOTE',original_vnd:10000,original_coin:10,
+      discount_vnd:5000,discount_coin:5,final_vnd:5000,final_coin:5}));
+    expect(screen.queryByText('OLDQUOTE')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Nhập mã ưu đãi/)).toBeEnabled();
+  });
+  it('selects the single offered Pro plan and validates the chosen promotion at payment',async()=>{
+    const pro={...legacyPlan,id:991,name:'Offered Pro',activation_provider:'manual_locket_pro',ios_fulfillment_mode:'manual_contact'} as PlanItem;
+    savePendingOffer(7,{id:5,code:'WELCOME',name:'Welcome',discount_type:'fixed_vnd',discount_value:1000,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[991]});
+    vi.mocked(validateCoupon).mockResolvedValueOnce({success:true,valid:true,code:'WELCOME',original_vnd:10000,original_coin:10,discount_vnd:1000,discount_coin:1,final_vnd:9000,final_coin:9});
+    renderWizard([pro],7);
+    await screen.findByPlaceholderText(/huydev/);
+    enterUsername('offered.buyer');fireEvent.click(screen.getByRole('button',{name:/Tiếp tục.*liên hệ/}));
+    fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/),{target:{value:'0912345678'}});
+    fireEvent.click(screen.getByRole('button',{name:/Tiếp tục thanh toán/}));
+    await screen.findByText('WELCOME');expect(validateCoupon).toHaveBeenCalledWith('WELCOME',991);
+    expect(purchasePlanWithCoin).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['0912345678', ''], ['', 'https://facebook.com/photo.user'],
     ['0912345678', 'https://facebook.com/photo.user'],
-  ])('checks Locket via third party and accepts manual contacts Zalo=%s Facebook=%s', async (zalo, facebook) => {
-    const plan = { ...legacyPlan, id: 99, name: 'Photobooth Pro', activation_provider: 'manual_locket',
+  ])('accepts Pro recipient locally and manual contacts Zalo=%s Facebook=%s', async (zalo, facebook) => {
+    const plan = { ...legacyPlan, id: 99, name: 'Admin Pro plan', activation_provider: 'manual_locket_pro',
       ios_fulfillment_mode: 'manual_contact' } as PlanItem;
     mockedUserInfo.mockResolvedValue({ success: true, data: {
       uid: 'photo-uid', username: 'photo.user', first_name: 'Photo', last_name: 'User', profile_picture_url: '',
@@ -127,16 +170,15 @@ describe('ActivationWizard LunaKey behavior', () => {
       uid: 'photo-uid', username: 'photo.user', name: 'Photo User', has_gold: false,
     } });
     renderWizard([plan]);
-    await selectPlan('Photobooth Pro');
+    await selectPlan('Admin Pro plan');
     enterUsername('photo.user');
-    clickVerify();
-    await screen.findByText(/@photo.user/);
     expect(mockedUserInfo).not.toHaveBeenCalled();
     expect(mockedGoldCheck).not.toHaveBeenCalled();
-    expect(mockedLookup).toHaveBeenCalledWith(99, 'photo.user');
+    expect(mockedLookup).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Tiếp tục.*liên hệ/ }));
     expect(screen.getByLabelText(/Số điện thoại Zalo/)).toBeInTheDocument();
-    expect(screen.getByText(/Admin sẽ gửi DNS thủ công/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin xử lý thủ công/)).toBeInTheDocument();
+    expect(screen.queryByText(/gửi DNS/)).not.toBeInTheDocument();
     expect(screen.queryByText('legacy.nextdns.io')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tiếp tục thanh toán/ })).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/), { target: { value: zalo } });
@@ -145,9 +187,13 @@ describe('ActivationWizard LunaKey behavior', () => {
     mockedPurchaseCoin.mockResolvedValue({ success: true, activation_order_id: 99, status: 'paid',
       fulfillment_mode: 'manual_contact', client_id: null } as any);
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/ }));
+    fireEvent.click(await screen.findByRole('button', {name: /^Xác nhận mua ·/}));
     expect(await screen.findByText('Đã gửi đơn tới Admin!')).toBeInTheDocument();
+    expect(screen.getByText(/Admin xử lý thủ công và cấp link tải\/cài đặt qua Zalo\/Facebook/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', {name:'Hướng dẫn cài đặt Locket Gold Pro trên iPhone'})).toBeInTheDocument();
+    expect(screen.getByRole('heading', {name:'Xóa app Locket rồi tải lại'})).toBeInTheDocument();
     expect(mockedPurchaseCoin).toHaveBeenCalledWith(expect.objectContaining({ plan_id: 99,
-      username: 'photo.user', contact_zalo: zalo, contact_facebook: facebook, lookup_token: 'photo-token' }));
+      username: 'photo.user', contact_zalo: zalo, contact_facebook: facebook, lookup_token: undefined }));
     expect(mockedQueueStatus).not.toHaveBeenCalled();
     expect(screen.queryByText('legacy.nextdns.io')).not.toBeInTheDocument();
   });
@@ -268,6 +314,7 @@ describe('ActivationWizard LunaKey behavior', () => {
     await screen.findByText(/@buyer/);
     fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận thanh toán ngay/ }));
+    fireEvent.click(await screen.findByRole('button', {name: /^Xác nhận mua ·/}));
 
     expect(await screen.findByText(/Đang xử lý kích hoạt qua LunaKey/)).toBeInTheDocument();
     // Provider order tracking, not the legacy account queue.
@@ -315,6 +362,7 @@ describe('ActivationWizard LunaKey behavior', () => {
     await screen.findByText(/@buyer/);
     fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận thanh toán ngay/ }));
+    fireEvent.click(await screen.findByRole('button', {name: /^Xác nhận mua ·/}));
 
     expect((await screen.findAllByText(/Đơn đã được hoàn Coin/, undefined, { timeout: 4000 })).length).toBeGreaterThan(0);
     await waitFor(() => expect(mockedOrderDetail).toHaveBeenCalled(), { timeout: 4000 });
@@ -548,6 +596,7 @@ describe('ActivationWizard LunaKey behavior', () => {
     await screen.findByText(/@dnsuser/);
     fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận thanh toán ngay/ }));
+    fireEvent.click(await screen.findByRole('button', {name: /^Xác nhận mua ·/}));
 
     expect(await screen.findByText(/Cài Đặt Cấu Hình DNS Để Hiển Thị Gold \(Bắt buộc\)/i)).toBeInTheDocument();
     const downloadBtn = screen.getByRole('link', { name: /Tải Cấu Hình DNS \(\.mobileconfig\)/i });
@@ -558,51 +607,10 @@ describe('ActivationWizard LunaKey behavior', () => {
 });
 
 
-describe('Spotify Premium checkout', () => {
-  const spotifyPlan = {
-    ...legacyPlan, id: 88, name: 'Spotify Premium', slug: 'spotify-premium',
-    service_type: 'spotify', supported_platforms: 'all', ios_fulfillment_mode: 'manual_contact', android_fulfillment_mode: 'manual_contact',
-  } as PlanItem;
-
-  beforeEach(() => vi.clearAllMocks());
-
-  it('requires Spotify identity and allows both contact fields to be empty before payment', async () => {
-    renderWizard([spotifyPlan]);
-    await selectPlan('Spotify Premium');
-    const next = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
-    expect(next).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Liên kết hồ sơ Spotify/), { target: { value: 'https://open.spotify.com/user/listener' } });
-    expect(next).toBeEnabled();
-    fireEvent.click(next);
-    expect(await screen.findByText(/Chọn phương thức thanh toán/)).toBeInTheDocument();
-    expect(mockedLookup).not.toHaveBeenCalled();
-    expect(mockedGoldCheck).not.toHaveBeenCalled();
-    expect(mockedPurchaseCoin).not.toHaveBeenCalled();
-  });
-
-  it('shows the waiting message after confirmed Coin payment', async () => {
-    vi.mocked(purchaseSpotifyWithCoin).mockResolvedValue({ success: true, activation_order_id: 88,
-      order: { id: 88, status: 'processing', spotify_uid: 'listener' }, status: 'processing' } as any);
-    renderWizard([spotifyPlan]);
-    await selectPlan('Spotify Premium');
-    fireEvent.change(screen.getByLabelText(/Liên kết hồ sơ Spotify/), { target: { value: 'https://open.spotify.com/user/listener' } });
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/i }));
-    expect(await screen.findByText(/30 phút đến 1 giờ/)).toBeInTheDocument();
-    expect(screen.getByText(/Bạn chưa cung cấp Zalo hoặc Facebook/)).toBeInTheDocument();
-    expect(purchaseSpotifyWithCoin).toHaveBeenCalledWith(expect.objectContaining({ spotify_uid: 'listener', contact_zalo: '', contact_facebook: '' }));
-    expect(mockedPurchaseCoin).not.toHaveBeenCalled();
-  });
-
-  it('reminds customers with optional contacts to check message requests', async () => {
-    vi.mocked(purchaseSpotifyWithCoin).mockResolvedValue({ success: true, activation_order_id: 89,
-      order: { id: 89, status: 'processing', spotify_uid: 'listener' }, status: 'processing' } as any);
-    renderWizard([spotifyPlan]);
-    await selectPlan('Spotify Premium');
-    fireEvent.change(screen.getByLabelText(/Liên kết hồ sơ Spotify/), { target: { value: 'https://open.spotify.com/user/listener' } });
-    fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/), { target: { value: '0912345678' } });
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/i }));
-    expect(await screen.findByText(/bao gồm mục tin nhắn chờ/)).toBeInTheDocument();
+describe('Retired standalone checkout', () => {
+  it('does not expose a stale standalone Spotify or Photobooth plan for new checkout', async () => {
+    await act(async () => { renderWizard([{ ...legacyPlan, service_type: 'spotify', name: 'Retired Spotify' },
+      { ...legacyPlan, id: 80, activation_provider: 'manual_locket', name: 'Retired Photobooth' }]); });
+    expect(screen.queryByRole('button', { name: /Xem chi tiết gói/ })).not.toBeInTheDocument();
   });
 });

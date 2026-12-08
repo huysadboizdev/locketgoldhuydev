@@ -52,6 +52,8 @@ def coin():
     if replay:
         status, result = 'idempotent', replay
     else:
+        if db.is_retired_plan(plan):
+            return error('module_retired', 409)
         status, result = db.purchase_plan_with_coin_atomic(user_id=g.current_user['id'], plan_id=plan['id'],
         platform='ios' if plan['supported_platforms'] != 'android' else 'android',
         fulfillment_mode='manual_contact', spotify_uid=payload['spotify_uid'],

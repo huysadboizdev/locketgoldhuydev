@@ -112,6 +112,8 @@ def create_qr(user_id, plan_id, payload):
         plan = db.get_plan_by_id(plan_id, public=False)
         if not plan or plan.get('service_type') != 'spotify':
             raise ValueError('wrong_service')
+        if db.is_retired_plan(plan):
+            raise ValueError('module_retired')
         if not plan['is_active'] or plan['inventory_status'] == 'out_of_stock':
             raise ValueError('plan_unavailable')
         quote, coupon = None, None

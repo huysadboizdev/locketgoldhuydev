@@ -55,6 +55,11 @@ it('opens and preserves epoch zero', async () => {
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(api.updateAdminCoupon).toHaveBeenCalledWith(1, expect.objectContaining({ starts_at: 0, ends_at: null })));
 });
+it('makes the existing coupon code read-only instead of pretending it can be renamed', async () => {
+  const dialog = await edit();
+  expect(dialog.getByLabelText(/Mã giảm giá \(Code\)/)).toHaveAttribute('readonly');
+  expect(dialog.getByText(/Muốn dùng mã khác, hãy tạo mã mới/)).toBeInTheDocument();
+});
 it('creates a coupon using device time and no original schedule snapshot', async () => {
   vi.mocked(api.createAdminCoupon).mockResolvedValue({ success: true } as any);
   render(<OverlayProvider><AdminCoupons /></OverlayProvider>);

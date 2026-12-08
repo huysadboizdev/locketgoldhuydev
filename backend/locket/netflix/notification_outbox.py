@@ -58,6 +58,7 @@ def enqueue(conn, order_id, event_type, now=None, *, payment_id=None):
     payment = conn.execute("SELECT transfer_code FROM payment_orders WHERE id=?", (payment_id,)).fetchone() if payment_id else None
     # The snapshot deliberately excludes keys, email, credentials and raw provider responses.
     payload = {
+        "product_type": order["product_type"],
         "event_type": event_type, "order_code": order["order_code"],
         "customer_name": user["display_name"] if user else "",
         "customer_username": user["username"] if user else "",

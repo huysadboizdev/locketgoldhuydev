@@ -8,6 +8,10 @@ import { useAuth } from './hooks/useAuth';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AdminRoute } from './components/auth/AdminRoute';
 import { GlobalAnnouncementPopup } from './components/common/GlobalAnnouncementPopup';
+import {CustomerLoginNotice} from './features/loginNotice/CustomerLoginNotice';
+import {PurchaseGuideProvider} from './features/purchaseGuide/PurchaseGuideProvider';
+import {GuideCompanion} from './features/purchaseGuide/GuideCompanion';
+import { SeasonalProvider } from './features/seasonal/SeasonalProvider';
 
 const TrackOrderPage = lazy(() =>
   import('./components/track/TrackOrderPage').then((m) => ({ default: m.TrackOrderPage }))
@@ -71,12 +75,21 @@ const MaintenanceRouteWrapper: React.FC<{
 };
 
 export function App() {
-  const { isMaintenance, maintenanceMessage, isBackendOffline, settings } = useSiteSettings();
+  const {user} = useAuth();
+  const scope = user ? `user:${user.id}` as const : 'guest';
+  return <PurchaseGuideProvider key={scope} scope={scope}><AppContent/></PurchaseGuideProvider>;
+}
+
+function AppContent() {
+  const { isMaintenance, maintenanceMessage, isBackendOffline, settings, retry, loading:siteSettingsLoading } = useSiteSettings();
+  const {user, isLoading} = useAuth();
   const allowAdmin = settings?.maintenance?.allow_admin !== false;
 
   return (
-    <>
-      <GlobalAnnouncementPopup />
+    <SeasonalProvider settings={settings?.seasonal} refresh={retry}>
+      <GlobalAnnouncementPopup settings={settings}/>
+      {settings?.login_notice?.enabled===true && <CustomerLoginNotice enabled unavailable={siteSettingsLoading || isMaintenance || isBackendOffline}/>}
+      <GuideCompanion authenticated={!!user} loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline} suppressDashboardWelcome={settings?.login_notice?.enabled===true}/>
       <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route
@@ -182,7 +195,7 @@ export function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
-    </>
+    </SeasonalProvider>
   );
 }
 

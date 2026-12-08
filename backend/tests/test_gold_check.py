@@ -12,6 +12,8 @@ os.environ["FLASK_SECRET_KEY"] = "test-secret-gold-check-key-12345"
 os.environ["JWT_SECRET"] = "test-jwt-secret-gold-check-12345678"
 os.environ["REFRESH_TOKEN_PEPPER"] = "test-pepper-secret-gold-check-123"
 os.environ["ADMIN_PASSWORD"] = "admin-secret-password-1234"
+os.environ["ADMIN_EMAIL"] = "gold-admin@example.invalid"
+os.environ["ADMIN_USERNAME"] = "gold_admin"
 
 backend_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_root not in sys.path:

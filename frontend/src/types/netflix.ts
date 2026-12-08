@@ -9,9 +9,12 @@ export type NetflixStatus =
   | 'refunded'
   | 'cancelled';
 
+export type KeyProductType = 'netflix' | 'locket';
+
 export interface NetflixProduct {
   plan: string;
-  product: 'netflix';
+  product: KeyProductType;
+  duration_days?: number | null;
   name: string;
   months: number;
   price: number;
@@ -25,6 +28,8 @@ export interface NetflixOrder {
   plan_code: string;
   plan_name_snapshot: string;
   months_snapshot: number;
+  product_type?: KeyProductType;
+  duration_days_snapshot?: number | null;
   unit_price_vnd: number;
   amount_vnd: number;
   coin_amount: number;

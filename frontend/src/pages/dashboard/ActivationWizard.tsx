@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MANUAL_LOCKET_WAIT_MESSAGE } from '../../utils/manualLocket';
+import { isManualLocketProvider, manualLocketWaitMessage, isPlanAvailableForNewSale } from '../../utils/manualLocket';
+import {ProInstallationGuide} from '../../features/proRecipient/ProInstallationGuide';
+import {readPendingOffer,clearPendingOffer} from '../../features/loginNotice/offer';
 import { normalizeSpotifyAccount, SPOTIFY_WAIT_MESSAGE, SPOTIFY_CONTACT_MESSAGE, SPOTIFY_NO_CONTACT_MESSAGE } from '../../utils/spotify';
 import {
   PlanItem,
@@ -28,10 +30,19 @@ import {
   fetchOrderDetail,
 } from '../../api/endpoints';
 import { PlanCatalog } from './PlanCatalog';
+import { NetflixStore } from './NetflixStore';
+import type {KeyCatalogState} from './KeyProductCard';
 import { SpotifyCheckout } from './SpotifyCheckout';
 import { DnsInstructionsCard, LUNAKEY_DNS_MOBILECONFIG_URL } from '../../components/dns/DnsInstructionsCard';
 import { PaymentQrPanel, PaymentQrData } from '../../components/payment/PaymentQrPanel';
 import { ModalPortal } from '../../components/common/ModalPortal';
+import {ApiError} from '../../api/client';
+import {useCheckoutReview} from '../../features/checkoutReview/useCheckoutReview';
+import {useSeasonalCheckoutLock} from '../../features/seasonal/SeasonalProvider';
+import {ProRecipientForm} from '../../features/proRecipient/ProRecipientForm';
+import {PurchaseReviewDialog} from '../../features/checkoutReview/PurchaseReviewDialog';
+import type {PurchaseDraft, PurchaseExecution} from '../../features/checkoutReview/types';
+import {useGuideAnchor, useGuideProgress} from '../../features/purchaseGuide/PurchaseGuideProvider';
 import { usePaymentPolling } from '../../hooks/usePaymentPolling';
 import { useToast } from '../../hooks/useToast';
 import {
@@ -63,9 +74,15 @@ interface ActivationWizardProps {
   onRefreshWallet: () => void;
   onGoToTopup: (neededCoins?: number) => void;
   onOrderCreated?: (orderId: number) => void;
+  includeLocketKeys?: boolean;
+  serviceScope?: 'pro';
+  onGoToOrders?: () => void;
+  currentUserId?: number;
 }
 
 type WizardStep = 'plan' | 'platform' | 'username' | 'contact' | 'payment' | 'completed';
+type ActivationDraft = Extract<PurchaseDraft, {source: 'activation'}>;
+type ActivationAttempt = {key: string; signature: string; draft: ActivationDraft; reviewToken: string};
 
 export const GOLD_BLOCK_POPUP_TITLE = 'Tài khoản đã dùng Gold';
 
@@ -109,7 +126,7 @@ export const goldDaysLeft = (
 };
 
 const getFulfillmentMode = (plan: PlanItem, platform: DevicePlatform): Exclude<FulfillmentMode, 'disabled'> => {
-  if (plan.activation_provider === 'manual_locket') return 'manual_contact';
+  if (isManualLocketProvider(plan.activation_provider)) return 'manual_contact';
   const configured = platform === 'ios'
     ? plan.ios_fulfillment_mode
     : plan.android_fulfillment_mode;
@@ -124,6 +141,10 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   onRefreshWallet,
   onGoToTopup,
   onOrderCreated,
+  includeLocketKeys = false,
+  serviceScope,
+  onGoToOrders,
+  currentUserId,
 }) => {
   const toast = useToast();
   const [currentStep, setCurrentStep] = useState<WizardStep>('plan');
@@ -144,10 +165,15 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<CouponQuote | null>(null);
   const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+  const couponSeqRef = useRef(0);
+  const offeredPlanRef=useRef('');
+  const offeredCouponRef=useRef('');
+  useEffect(() => () => {couponSeqRef.current += 1;}, []);
   const [couponError, setCouponError] = useState<string | null>(null);
 
   // Payment state
   const [paymentMethod, setPaymentMethod] = useState<'coin' | 'qr'>('coin');
+  const [guidePaymentChosen, setGuidePaymentChosen] = useState(false);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
@@ -155,9 +181,10 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const [qrOrder, setQrOrder] = useState<PaymentQrData | null>(null);
   const [isRenewingQr, setIsRenewingQr] = useState(false);
   const [renewQrError, setRenewQrError] = useState<string | null>(null);
-  const qrAttemptRef = useRef<{ key: string; signature: string } | null>(null);
-  const lastAutoQrSignatureRef = useRef<string | null>(null);
-  const coinAttemptRef = useRef<{ key: string; signature: string } | null>(null);
+  const qrAttemptRef = useRef<ActivationAttempt | null>(null);
+  const coinAttemptRef = useRef<ActivationAttempt | null>(null);
+  const paymentInFlight = useRef(false);
+  const [pendingPurchase, setPendingPurchase] = useState<ActivationAttempt | null>(null);
   const notifiedPurchasesRef = useRef<Set<string>>(new Set());
   // Monotonic id for username lookups. Any plan/platform/username change bumps
   // it so a slow response from a previous request cannot overwrite the newer
@@ -183,7 +210,8 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const [dnsAcknowledged, setDnsAcknowledged] = useState(false);
 
   const isLunakeyPlan = selectedPlan?.activation_provider === 'lunakey';
-  const isManualLocketPlan = selectedPlan?.activation_provider === 'manual_locket';
+  const isManualLocketPlan = isManualLocketProvider(selectedPlan?.activation_provider);
+  const isManualProPlan = selectedPlan?.activation_provider === 'manual_locket_pro';
   const isSpotifyPlan = selectedPlan?.service_type === 'spotify';
 
   // Platform DNS config & download tickets
@@ -194,10 +222,29 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const fulfillmentMode = selectedPlan && selectedPlatform
     ? getFulfillmentMode(selectedPlan, selectedPlatform)
     : null;
+  const checkoutReview = useCheckoutReview(JSON.stringify([selectedPlan?.id, selectedPlatform, fulfillmentMode,
+    usernameInput, contactZalo, contactFacebook, appliedCoupon?.code, lunakeyToken, paymentMethod]));
+  useSeasonalCheckoutLock(!!qrOrder || checkoutReview.open || !!pendingPurchase || currentStep === 'payment' || currentStep === 'completed');
+  const planAnchor = useGuideAnchor('activation.plan');
+  const platformAnchor = useGuideAnchor('activation.platform');
+  const usernameAnchor = useGuideAnchor('activation.username');
+  const recipientAnchor = useGuideAnchor('activation.recipient');
+  const contactAnchor = useGuideAnchor('activation.contact');
+  const paymentMethodAnchor = useGuideAnchor('activation.payment-method');
+  const paymentReviewAnchor = useGuideAnchor('activation.payment-review');
+  const resultAnchor = useGuideAnchor('activation.result');
+  useGuideProgress({source: 'activation', stage: checkoutReview.open ? 'review' : qrOrder ? 'waiting' : currentStep,
+    target: currentStep === 'platform' ? 'activation.platform' : currentStep === 'username'
+      ? userInfo && (!(isLunakeyPlan || isManualLocketPlan) || lunakeyToken) ? 'activation.recipient' : 'activation.username'
+      : currentStep === 'contact' ? 'activation.contact' : currentStep === 'payment'
+      ? guidePaymentChosen ? 'activation.payment-review' : 'activation.payment-method' : undefined,
+    pendingPayment: !!qrOrder && ['pending', 'underpaid', 'review_needed'].includes(qrOrder.status), uncertain: !!pendingPurchase,
+    orderStatus: currentStep === 'completed' ? providerStatus || queueStatus : null});
+  useEffect(() => {if (currentStep !== 'payment') setGuidePaymentChosen(false);}, [currentStep]);
 
   const stepAfterPlatform = (plan: PlanItem, platform: DevicePlatform): WizardStep => {
     const mode = getFulfillmentMode(plan, platform);
-    if (mode === 'auto_activation' || plan.activation_provider === 'manual_locket') return 'username';
+    if (mode === 'auto_activation' || isManualLocketProvider(plan.activation_provider)) return 'username';
     if (mode === 'manual_contact') return 'contact';
     return 'payment';
   };
@@ -266,6 +313,8 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
   // Step 1: Select plan
   const handleSelectPlan = (plan: PlanItem) => {
+    couponSeqRef.current += 1;
+    setIsValidatingCoupon(false);
     lookupSeqRef.current += 1;
     setIsVerifyingUser(false);
     setSelectedPlan(plan);
@@ -280,7 +329,6 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     setContactError(null);
     setQrOrder(null);
     qrAttemptRef.current = null;
-    lastAutoQrSignatureRef.current = null;
     coinAttemptRef.current = null;
     setPaymentError(null);
     setLunakeyToken(null);
@@ -334,6 +382,15 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     setProviderStatusLabel(null);
     if (selectedPlan) setCurrentStep(stepAfterPlatform(selectedPlan, platform));
   };
+
+  useEffect(()=>{
+    if(!currentUserId || isLoadingPlans || currentStep!=='plan' || selectedPlan) return;
+    const offer=readPendingOffer(currentUserId);if(!offer) return;
+    const token=`${currentUserId}:${offer.code}:${offer.planIds.join(',')}`;
+    if(offeredPlanRef.current===token) return;
+    const available=plans.filter(plan=>offer.planIds.includes(plan.id) && plan.activation_provider==='manual_locket_pro' && isPlanAvailableForNewSale(plan));
+    if(available.length===1) {offeredPlanRef.current=token;handleSelectPlan(available[0]);}
+  },[currentUserId,isLoadingPlans,plans,currentStep,selectedPlan]);
 
   // Step 3: Verify username
   const handleVerifyUsername = async () => {
@@ -460,7 +517,6 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       await cancelPayment(qrOrder.payment_ref || qrOrder.payment_code);
       setQrOrder(null);
       qrAttemptRef.current = null;
-      lastAutoQrSignatureRef.current = null;
       return true;
     } catch (err: any) {
       setPaymentError(err.message || 'Không thể đóng mã QR hiện tại. Vui lòng kiểm tra trạng thái thanh toán.');
@@ -468,23 +524,27 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     }
   };
 
-  const handleApplyCoupon = async () => {
-    if (!selectedPlan) return;
-    const cleanCode = couponInput.trim().toUpperCase();
+  const handleApplyCoupon = async (offeredCode?:string) => {
+    if (!selectedPlan || isValidatingCoupon) return;
+    const cleanCode = (offeredCode || couponInput).trim().toUpperCase();
     if (!cleanCode) {
       setCouponError('Vui lòng nhập mã giảm giá.');
       return;
     }
 
+    const sequence = ++couponSeqRef.current;
     try {
       setIsValidatingCoupon(true);
       setCouponError(null);
       const res = await validateCoupon(cleanCode, selectedPlan.id);
+      if (sequence !== couponSeqRef.current) return;
       if (res.success && res.valid) {
         if (!(await closeActiveQrOrder())) {
+          if (sequence !== couponSeqRef.current) return;
           setCouponError('Không thể đổi giá khi mã QR hiện tại chưa được đóng.');
           return;
         }
+        if (sequence !== couponSeqRef.current) return;
         setAppliedCoupon({
           code: res.code || cleanCode,
           normalized_code: res.normalized_code || cleanCode,
@@ -509,10 +569,11 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
         setCouponError(res.message || 'Mã giảm giá không hợp lệ hoặc không đủ điều kiện.');
       }
     } catch (err: any) {
+      if (sequence !== couponSeqRef.current) return;
       setAppliedCoupon(null);
       setCouponError(err.message || 'Không thể xác thực mã giảm giá lúc này.');
     } finally {
-      setIsValidatingCoupon(false);
+      if (sequence === couponSeqRef.current) setIsValidatingCoupon(false);
     }
   };
 
@@ -530,39 +591,44 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     }
   };
 
-  // Step 4: Pay with Coin
-  const handlePayWithCoin = async () => {
-    if (!selectedPlan || !selectedPlatform || !fulfillmentMode) return;
+  useEffect(()=>{
+    if(!currentUserId || currentStep!=='payment' || !selectedPlan || selectedPlan.activation_provider!=='manual_locket_pro'
+      || appliedCoupon || couponInput.trim() || isValidatingCoupon || qrOrder || pendingPurchase || checkoutReview.open || isProcessingPayment) return;
+    const offer=readPendingOffer(currentUserId);
+    if(!offer || !offer.planIds.includes(selectedPlan.id)) return;
+    const token=`${currentUserId}:${offer.code}:${selectedPlan.id}`;
+    if(offeredCouponRef.current===token) return;
+    offeredCouponRef.current=token;
+    setCouponInput(offer.code);
+    clearPendingOffer(currentUserId);
+    void handleApplyCoupon(offer.code);
+  },[currentUserId,currentStep,selectedPlan,appliedCoupon,couponInput,isValidatingCoupon,qrOrder,pendingPurchase,checkoutReview.open,isProcessingPayment]);
+
+  // Financial attempts are created only after the shared review is confirmed.
+  const executePayment = async (draft: ActivationDraft, reviewToken: string): Promise<PurchaseExecution> => {
+    if (paymentInFlight.current) return 'uncertain';
+    paymentInFlight.current = true;
     setIsProcessingPayment(true);
     setPaymentError(null);
-
+    const attemptRef = draft.method === 'coin' ? coinAttemptRef : qrAttemptRef;
+    const signature = JSON.stringify(draft);
+    const attempt = attemptRef.current ?? {key: crypto.randomUUID(), signature, draft, reviewToken};
+    attemptRef.current = attempt;
     try {
-      const couponCode = appliedCoupon?.code;
-      const signature = `${selectedPlan.id}:${selectedPlatform}:${fulfillmentMode}:${usernameInput.trim()}:${contactZalo.trim()}:${contactFacebook.trim()}:${couponCode || ''}:${lunakeyToken || ''}`;
-      const previousAttempt = coinAttemptRef.current;
-      const idempotencyKey =
-        previousAttempt?.signature === signature
-          ? previousAttempt.key
-          : crypto.randomUUID();
-      coinAttemptRef.current = { key: idempotencyKey, signature };
-      const res = await purchasePlanWithCoin({
-        plan_id: selectedPlan.id,
-        platform: selectedPlatform,
-        username: usernameInput.trim(),
-        contact_zalo: contactZalo.trim(),
-        contact_facebook: contactFacebook.trim(),
-        idempotency_key: idempotencyKey,
-        coupon_code: couponCode,
-        lookup_token: lunakeyToken || undefined,
-      });
-
-      if (res && res.success) {
+      if (attempt.signature !== signature) throw new Error('Hãy kiểm tra giao dịch đang chờ trước khi đổi thông tin mua.');
+      const data = {plan_id: attempt.draft.plan_id, platform: attempt.draft.platform, username: attempt.draft.username,
+        contact_zalo: attempt.draft.contact_zalo, contact_facebook: attempt.draft.contact_facebook,
+        coupon_code: attempt.draft.coupon_code, lookup_token: attempt.draft.lookup_token,
+        idempotency_key: attempt.key, review_token: attempt.reviewToken};
+      if (draft.method === 'coin') {
+        const res = await purchasePlanWithCoin(data);
+        if (!res?.success) throw new Error(res?.msg || 'Thanh toán bằng Coin thất bại.');
         const toastKey = `coin-order-${res.activation_order_id}`;
         if (!notifiedPurchasesRef.current.has(toastKey)) {
           notifiedPurchasesRef.current.add(toastKey);
           toast.success(
             'Mua gói thành công',
-            `Cảm ơn bạn đã chọn ${selectedPlan.name}. Đơn hàng đã được tiếp nhận và đang chuyển sang bước xử lý.`,
+            `Đơn hàng đã được tiếp nhận và đang chuyển sang bước xử lý.`,
             { duration: 6_000, dedupeKey: toastKey }
           );
         }
@@ -572,45 +638,11 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
         setCurrentStep('completed');
         onRefreshWallet();
         // Clear gold check cache so backend re-checks on next access
-        clearGoldCheckCache(usernameInput.trim());
+        clearGoldCheckCache(draft.username);
         if (onOrderCreated) onOrderCreated(res.activation_order_id);
       } else {
-        setPaymentError(res.msg || 'Thanh toán bằng Coin thất bại.');
-      }
-    } catch (err: any) {
-      setPaymentError(err.message || 'Lỗi hệ thống khi thanh toán bằng Coin.');
-    } finally {
-      setIsProcessingPayment(false);
-    }
-  };
-
-  // Step 4: Pay with VietQR
-  const handleCreateQrPayment = async () => {
-    if (!selectedPlan || !selectedPlatform || !fulfillmentMode) return;
-    setIsProcessingPayment(true);
-    setPaymentError(null);
-
-    try {
-      const couponCode = appliedCoupon?.code;
-      const signature = `${selectedPlan.id}:${selectedPlatform}:${fulfillmentMode}:${usernameInput.trim()}:${contactZalo.trim()}:${contactFacebook.trim()}:${couponCode || ''}:${lunakeyToken || ''}`;
-      const previousAttempt = qrAttemptRef.current;
-      const idempotencyKey =
-        previousAttempt?.signature === signature
-          ? previousAttempt.key
-          : crypto.randomUUID();
-      qrAttemptRef.current = { key: idempotencyKey, signature };
-      const res = await createPlanPayment({
-        plan_id: selectedPlan.id,
-        platform: selectedPlatform,
-        username: usernameInput.trim(),
-        contact_zalo: contactZalo.trim(),
-        contact_facebook: contactFacebook.trim(),
-        idempotency_key: idempotencyKey,
-        coupon_code: couponCode,
-        lookup_token: lunakeyToken || undefined,
-      });
-
-      if (res && res.success) {
+        const res = await createPlanPayment(data);
+        if (!res?.success) throw new Error(res?.msg || 'Không thể tạo mã thanh toán VietQR.');
         setActivationOrderId(res.activation_order_id);
         setQrOrder({
           payment_id: res.payment_id,
@@ -625,43 +657,36 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           status: res.status || 'pending',
           bank_config: res.bank_config,
           purpose: 'plan_purchase',
-          plan_name: selectedPlan.name,
-          locket_username: usernameInput.trim(),
-          platform: selectedPlatform,
+          plan_name: selectedPlan?.name,
+          locket_username: draft.username,
+          platform: draft.platform,
         });
         // Clear gold check cache so backend re-checks on next access
-        clearGoldCheckCache(usernameInput.trim());
-      } else {
-        setPaymentError(res.msg || 'Không thể tạo mã thanh toán VietQR.');
+        clearGoldCheckCache(draft.username);
       }
-    } catch (err: any) {
-      setPaymentError(err.message || 'Lỗi khi khởi tạo đơn thanh toán VietQR.');
+      attemptRef.current = null;
+      setPendingPurchase(null);
+      return 'created';
+    } catch (reason) {
+      const uncertain = !(reason instanceof ApiError) || reason.status === 0 || reason.status === 408 || reason.status >= 500;
+      setPaymentError(reason instanceof Error ? reason.message : 'Chưa xác định được kết quả thanh toán.');
+      if (uncertain) {setPendingPurchase(attempt); return 'uncertain';}
+      attemptRef.current = null;
+      setPendingPurchase(null);
+      throw reason;
     } finally {
+      paymentInFlight.current = false;
       setIsProcessingPayment(false);
     }
   };
 
-  // Auto create QR order when entering payment step if user chooses QR
-  useEffect(() => {
-    if (currentStep === 'payment' && paymentMethod === 'qr' && !qrOrder && !isProcessingPayment) {
-      const signature = `${selectedPlan?.id || ''}:${selectedPlatform || ''}:${fulfillmentMode || ''}:${usernameInput.trim()}:${contactZalo.trim()}:${contactFacebook.trim()}:${appliedCoupon?.code || ''}:${lunakeyToken || ''}`;
-      if (lastAutoQrSignatureRef.current !== signature) {
-        lastAutoQrSignatureRef.current = signature;
-        void handleCreateQrPayment();
-      }
-    }
-  }, [currentStep, paymentMethod, appliedCoupon, qrOrder, isProcessingPayment]);
-
-  // Auto create QR order when entering payment step if user chooses QR
-  useEffect(() => {
-    if (currentStep === 'payment' && paymentMethod === 'qr' && !qrOrder && !isProcessingPayment) {
-      const signature = `${selectedPlan?.id || ''}:${selectedPlatform || ''}:${fulfillmentMode || ''}:${usernameInput.trim()}:${contactZalo.trim()}:${contactFacebook.trim()}:${appliedCoupon?.code || ''}:${lunakeyToken || ''}`;
-      if (lastAutoQrSignatureRef.current !== signature) {
-        lastAutoQrSignatureRef.current = signature;
-        void handleCreateQrPayment();
-      }
-    }
-  }, [currentStep, paymentMethod, appliedCoupon, qrOrder, isProcessingPayment]);
+  const requestPayment = (method: 'coin' | 'qr') => {
+    if (!selectedPlan || !selectedPlatform || !fulfillmentMode || paymentInFlight.current || pendingPurchase) return;
+    checkoutReview.request({source: 'activation', method, plan_id: selectedPlan.id, platform: selectedPlatform,
+      username: usernameInput.trim(), contact_zalo: contactZalo.trim(), contact_facebook: contactFacebook.trim(),
+      coupon_code: appliedCoupon?.code, lookup_token: lunakeyToken || undefined},
+      (draft, review) => executePayment(draft, review.review_token));
+  };
 
   const handleRenewQrOrder = async () => {
     if (!qrOrder) return;
@@ -861,6 +886,8 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   };
 
   const handleReset = () => {
+    couponSeqRef.current += 1;
+    setIsValidatingCoupon(false);
     lookupSeqRef.current += 1;
     setIsVerifyingUser(false);
     setCurrentStep('plan');
@@ -921,8 +948,19 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     onBack={() => { setSelectedPlan(null); setCurrentStep('plan'); }}
     onRefreshWallet={onRefreshWallet} onGoToTopup={onGoToTopup} onOrderCreated={onOrderCreated} />;
 
+  const renderPlanCatalog = (keyCatalog?: KeyCatalogState) => <PlanCatalog
+    plans={plans.filter(isPlanAvailableForNewSale)} isLoading={isLoadingPlans}
+    selectedPlanId={selectedPlan?.id} onSelectPlan={handleSelectPlan} keyCatalog={keyCatalog} serviceScope={serviceScope} />;
+
   return (
     <div className="space-y-5">
+      <PurchaseReviewDialog controller={checkoutReview} />
+      {pendingPurchase && <div role="alert" className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+        <p>Chưa xác định được kết quả lần mua trước. Hãy kiểm tra đơn đang chờ trước khi mua thêm.</p>
+        <button type="button" disabled={isProcessingPayment} onClick={() => void executePayment(pendingPurchase.draft, pendingPurchase.reviewToken).catch(() => {})} className="min-h-11 rounded-xl bg-amber-500 px-4 font-bold text-zinc-950 disabled:opacity-50">Thử lại đơn đang chờ xác nhận</button>
+        {onGoToOrders && <button type="button" onClick={onGoToOrders} className="ml-3 min-h-11 font-semibold underline">Xem đơn của tôi</button>}
+      </div>}
+      <fieldset disabled={!!pendingPurchase || isProcessingPayment} className="m-0 min-w-0 space-y-5 border-0 p-0">
       {/* Stepper Header */}
       <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-4 overflow-x-auto">
         <div className="flex items-center gap-2 sm:gap-4 min-w-max text-xs sm:text-sm font-semibold">
@@ -967,6 +1005,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           <button
             type="button"
             onClick={handleReset}
+            data-guide-back
             className="text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors shrink-0 ml-4"
           >
             Làm lại từ đầu
@@ -977,20 +1016,18 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       {/* Step 1: Chọn gói */}
       {currentStep === 'plan' && (
         <div className="space-y-4">
+          <div ref={planAnchor} className="empty:hidden" />
           <div>
             <h3 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">
-              Bước {currentStepNumber}: Lựa chọn gói dịch vụ
+              {serviceScope === 'pro' ? 'Chọn gói Locket Gold Pro 4 in 1' : `Bước ${currentStepNumber}: Lựa chọn gói dịch vụ`}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Chọn thời hạn và quyền lợi phù hợp với nhu cầu của bạn.
             </p>
           </div>
-          <PlanCatalog
-            plans={plans}
-            isLoading={isLoadingPlans}
-            selectedPlanId={selectedPlan?.id}
-            onSelectPlan={handleSelectPlan}
-          />
+          {includeLocketKeys && serviceScope !== 'pro'
+            ? <NetflixStore productType="locket" embedded onBalanceChanged={onRefreshWallet} renderCatalog={renderPlanCatalog} onGoToOrders={onGoToOrders} />
+            : renderPlanCatalog()}
         </div>
       )}
 
@@ -1006,7 +1043,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div ref={platformAnchor} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* iOS Option */}
             <button
               type="button"
@@ -1062,6 +1099,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             <button
               type="button"
               onClick={() => setCurrentStep(getPreviousStep())}
+              data-guide-back
               className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -1072,7 +1110,17 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       )}
 
       {/* Step 3: Tra cứu tài khoản Locket (auto_activation) */}
-      {currentStep === 'username' && selectedPlan && selectedPlatform && (
+      {currentStep === 'username' && isManualProPlan && selectedPlan && selectedPlatform && (
+        <div className="max-w-3xl space-y-5">
+          <div><h3 className="text-base font-bold text-zinc-900 sm:text-lg dark:text-white">Bước {currentStepNumber}: Tài khoản nhận Pro 4 in 1</h3>
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Nhập username hoặc dán link Locket của tài khoản bạn muốn admin xử lý.</p></div>
+          <div ref={usernameAnchor} data-guide-back>
+            <ProRecipientForm value={usernameInput} onChange={setUsernameInput} onBack={() => setCurrentStep(getPreviousStep())}
+              onContinue={recipient => { setUsernameInput(recipient); setLunakeyToken(null); setUserVerifyError(null); setCurrentStep('contact'); }} />
+          </div>
+        </div>
+      )}
+      {currentStep === 'username' && !isManualProPlan && selectedPlan && selectedPlatform && (
         <div className="space-y-5 max-w-3xl">
           <div>
             <h3 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">
@@ -1083,7 +1131,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             </p>
           </div>
 
-          <div className="space-y-3">
+          <div ref={usernameAnchor} data-guide-back className="space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <label htmlFor="lk-username-input" className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 @ Nhập Username hoặc Liên kết Locket:
@@ -1225,6 +1273,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             <button
               type="button"
               onClick={() => setCurrentStep(getPreviousStep())}
+              data-guide-back
               className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -1234,6 +1283,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             <button
               type="button"
               disabled={!userInfo || isVerifyingUser || !canProceedWithGold}
+              ref={recipientAnchor}
               onClick={() => {
                 if (!userInfo || !canProceedWithGold) return;
                 setCurrentStep(isManualLocketPlan ? 'contact' : 'payment');
@@ -1250,16 +1300,17 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       {/* Step 3: Thông tin liên hệ cho gói Admin xử lý (manual_contact) */}
       {currentStep === 'contact' && selectedPlan && selectedPlatform && (
         <div className="space-y-5 max-w-3xl">
-          {isManualLocketPlan && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_WAIT_MESSAGE}</p>}
+          {isManualLocketPlan && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{manualLocketWaitMessage(selectedPlan?.activation_provider)}</p>}
           <div>
             <h3 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">
               Bước {currentStepNumber}: {isSpotifyPlan ? 'Nhập tài khoản Spotify cần nâng cấp' : 'Thông tin để Admin liên hệ'}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              {isManualLocketPlan ? 'Vui lòng nhập ít nhất một thông tin: số điện thoại Zalo hoặc link Facebook để Admin liên hệ và gửi DNS.' : isSpotifyPlan ? 'Không cần mật khẩu. Zalo và Facebook không bắt buộc; cung cấp để shop tiện liên hệ hỗ trợ.' : 'Gói dịch vụ này được Admin xử lý và bàn giao trực tiếp. Vui lòng cung cấp số điện thoại Zalo và liên kết Facebook của bạn.'}
+              {isManualLocketPlan ? 'Vui lòng nhập ít nhất một thông tin: số điện thoại Zalo hoặc link Facebook để Admin liên hệ.' : isSpotifyPlan ? 'Không cần mật khẩu. Zalo và Facebook không bắt buộc; cung cấp để shop tiện liên hệ hỗ trợ.' : 'Gói dịch vụ này được Admin xử lý và bàn giao trực tiếp. Vui lòng cung cấp số điện thoại Zalo và liên kết Facebook của bạn.'}
             </p>
           </div>
 
+          <div ref={contactAnchor} className="space-y-4">
           <div className="space-y-4 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5">
             {isSpotifyPlan && (
               <div>
@@ -1307,12 +1358,13 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           </div>
 
           <div className="flex items-center justify-between pt-4 border-t border-zinc-100 dark:border-zinc-800">
-            <button type="button" onClick={() => setCurrentStep(getPreviousStep())} className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">
+            <button type="button" data-guide-back onClick={() => setCurrentStep(getPreviousStep())} className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">
               <ArrowLeft className="h-4 w-4" /> Quay lại
             </button>
             <button type="button" onClick={handleContinueContact} disabled={isSpotifyPlan ? !usernameInput.trim() : isManualLocketPlan ? !contactZalo.trim() && !contactFacebook.trim() : !contactZalo.trim() || !contactFacebook.trim()} className={`${isSpotifyPlan ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'gold-primary'} rounded-2xl px-6 py-3 text-xs sm:text-sm font-bold flex items-center gap-2 disabled:opacity-50`}>
               Tiếp tục thanh toán <ArrowRight className="h-4 w-4" />
             </button>
+          </div>
           </div>
         </div>
       )}
@@ -1336,7 +1388,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           </div>
 
           {/* Coupon Code Section */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 space-y-3">
+          <div data-guide-back className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                 <Ticket className="h-4 w-4 text-amber-500" />
@@ -1374,7 +1426,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={handleApplyCoupon}
+                  onClick={()=>void handleApplyCoupon()}
                   disabled={isValidatingCoupon || !couponInput.trim()}
                   className="gold-secondary rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
                 >
@@ -1433,12 +1485,13 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           </div>
 
           {/* Payment Method Selector */}
-          <div className="grid grid-cols-2 gap-3">
+          <div ref={paymentMethodAnchor} data-guide-back className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={async () => {
                 if (paymentMethod === 'qr' && !(await closeActiveQrOrder())) return;
                 setPaymentMethod('coin');
+                setGuidePaymentChosen(true);
                 setPaymentError(null);
               }}
               className={`flex items-center gap-3 rounded-2xl border p-4 transition-all ${
@@ -1462,6 +1515,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
               type="button"
               onClick={() => {
                 setPaymentMethod('qr');
+                setGuidePaymentChosen(true);
                 setPaymentError(null);
               }}
               className={`flex items-center gap-3 rounded-2xl border p-4 transition-all ${
@@ -1537,6 +1591,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => onGoToTopup(effectivePriceCoin - userCoinBalance)}
+                    ref={paymentReviewAnchor}
                     className="gold-primary w-full rounded-2xl py-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2"
                   >
                     <span>Nạp thêm {new Intl.NumberFormat('vi-VN').format(effectivePriceCoin - userCoinBalance)} Coin</span>
@@ -1548,7 +1603,8 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                   <button
                     type="button"
                     disabled={isProcessingPayment}
-                    onClick={handlePayWithCoin}
+                    onClick={() => requestPayment('coin')}
+                    ref={paymentReviewAnchor}
                     className="gold-primary w-full rounded-2xl py-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50"
                   >
                     {isProcessingPayment ? (
@@ -1601,13 +1657,14 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
-                  <p className="text-xs text-zinc-500">Chưa tạo được mã thanh toán.</p>
+                  <p className="text-xs text-zinc-500">Kiểm tra lại thông tin gói trước khi tạo mã thanh toán.</p>
                   <button
                     type="button"
-                    onClick={() => void handleCreateQrPayment()}
+                    onClick={() => requestPayment('qr')}
+                    ref={paymentReviewAnchor}
                     className="gold-secondary rounded-xl px-4 py-2 text-xs font-bold"
                   >
-                    Thử tạo lại QR
+                    Kiểm tra gói và tạo QR
                   </button>
                 </div>
               )}
@@ -1621,6 +1678,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                 if (!(await closeActiveQrOrder())) return;
                 setCurrentStep(getPreviousStep());
               }}
+              data-guide-back
               className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -1633,7 +1691,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
       {/* Step 5: Xác nhận & Hướng dẫn sau kích hoạt */}
       {currentStep === 'completed' && (
-        <div className="space-y-5 max-w-3xl">
+        <div ref={resultAnchor} className="space-y-5 max-w-3xl">
           {/* Status Header */}
           <div className="rounded-3xl border border-amber-500/30 bg-amber-500/[0.04] p-6 text-center space-y-3">
             {fulfillmentMode === 'manual_contact' || fulfillmentMode === 'apk_download' || queueStatus === 'completed' ? (
@@ -1652,7 +1710,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
             <div>
               <h3 className="text-lg sm:text-xl font-extrabold text-zinc-900 dark:text-white">
-                {isManualLocketPlan ? ({ completed: 'Admin đã hoàn thành và gửi DNS!', cancelled: 'Đơn đã bị hủy', refunded: 'Đơn đã được hoàn tiền', failed: 'Đơn xử lý không thành công', processing: 'Admin đang xử lý đơn của bạn' }[queueStatus] || 'Đã gửi đơn tới Admin!') : isSpotifyPlan ? ({ completed: 'Đơn Spotify đã hoàn thành', cancelled: 'Đơn Spotify đã bị hủy', refunded: 'Đơn Spotify đã được hoàn tiền', failed: 'Đơn Spotify xử lý không thành công' }[queueStatus] || 'Thanh toán thành công!') : fulfillmentMode === 'manual_contact'
+                {isManualLocketPlan ? ({ completed: 'Admin đã hoàn thành đơn!', cancelled: 'Đơn đã bị hủy', refunded: 'Đơn đã được hoàn tiền', failed: 'Đơn xử lý không thành công', processing: 'Admin đang xử lý đơn của bạn' }[queueStatus] || 'Đã gửi đơn tới Admin!') : isSpotifyPlan ? ({ completed: 'Đơn Spotify đã hoàn thành', cancelled: 'Đơn Spotify đã bị hủy', refunded: 'Đơn Spotify đã được hoàn tiền', failed: 'Đơn Spotify xử lý không thành công' }[queueStatus] || 'Thanh toán thành công!') : fulfillmentMode === 'manual_contact'
                   ? queueStatus === 'completed'
                     ? 'Admin đã hoàn thành đơn!'
                     : queueStatus === 'processing'
@@ -1727,7 +1785,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           {fulfillmentMode === 'manual_contact' ? (
             /* MANUAL CONTACT VIEW */
             <div className="rounded-3xl border border-amber-200 dark:border-amber-900/60 bg-white dark:bg-zinc-900/60 p-6 space-y-4">
-              {isManualLocketPlan && <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">{queueStatus === 'completed' ? 'Admin đã xác nhận bàn giao DNS trực tiếp. Vui lòng kiểm tra Zalo/Facebook của bạn.' : ['paid', 'processing'].includes(queueStatus) ? MANUAL_LOCKET_WAIT_MESSAGE : 'Vui lòng xem chi tiết đơn hàng hoặc liên hệ hỗ trợ kèm mã đơn.'}</p>}
+              {isManualLocketPlan && <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">{queueStatus === 'completed' ? (selectedPlan?.activation_provider === 'manual_locket_pro' ? 'Admin đã xác nhận cấp link tải/cài đặt qua Zalo/Facebook bạn đã cung cấp. Vui lòng kiểm tra tin nhắn và làm theo hướng dẫn bên dưới.' : 'Admin đã xác nhận bàn giao. Vui lòng kiểm tra Zalo/Facebook của bạn.') : ['paid', 'processing'].includes(queueStatus) ? manualLocketWaitMessage(selectedPlan?.activation_provider) : 'Vui lòng xem chi tiết đơn hàng hoặc liên hệ hỗ trợ kèm mã đơn.'}</p>}
               <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
                 <h4 className="text-sm sm:text-base font-bold">{isSpotifyPlan ? 'Đã tiếp nhận đơn Spotify Premium' : 'Thông tin liên hệ đã được ghi nhận'}</h4>
@@ -1749,6 +1807,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                   </a>
                 </div>
               )}
+              {selectedPlan?.activation_provider === 'manual_locket_pro' && <ProInstallationGuide status={queueStatus} platform={selectedPlatform || ''} />}
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 p-3.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                 Bạn có thể đóng trang này bất cứ lúc nào. Tiến độ xử lý và trạng thái mới nhất luôn được cập nhật theo thời gian thực trong mục <strong>Đơn kích hoạt</strong>.
               </div>
@@ -2109,6 +2168,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           </button>
         </div>
       </ModalPortal>
+      </fieldset>
     </div>
   );
 };

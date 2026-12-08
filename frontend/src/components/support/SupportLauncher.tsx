@@ -68,26 +68,7 @@ export const SupportLauncher: React.FC = () => {
             </button>
           </div>
 
-          <div className="mt-4 space-y-2.5">
-            {channels.map(({ name, detail, href, icon: Icon, iconClass }) => (
-              <a
-                key={name}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 transition-all hover:border-amber-400 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-950/70 dark:hover:border-amber-500/70 dark:hover:bg-amber-950/20"
-              >
-                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconClass}`}>
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-bold text-zinc-900 dark:text-white">{name}</span>
-                  <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{detail}</span>
-                </span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-zinc-400 transition-colors group-hover:text-amber-600 dark:group-hover:text-amber-400" aria-hidden="true" />
-              </a>
-            ))}
-          </div>
+          <SupportChannels />
 
           <p className="mt-3 text-center text-[11px] text-emerald-600 dark:text-emerald-400">
             Sẵn sàng hỗ trợ bạn
@@ -109,3 +90,10 @@ export const SupportLauncher: React.FC = () => {
     </>
   );
 };
+
+export const SupportChannels: React.FC = () => <div className="mt-4 space-y-2.5">{channels.map(({name, detail, href, icon: Icon, iconClass}) =>
+  <a key={name} href={href} target="_blank" rel="noopener noreferrer" className="group flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 transition-all hover:border-amber-400 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-zinc-800 dark:bg-zinc-950/70 dark:hover:border-amber-500/70 dark:hover:bg-amber-950/20">
+    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconClass}`}><Icon className="h-5 w-5" aria-hidden="true"/></span>
+    <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-zinc-900 dark:text-white">{name}</span><span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{detail}</span></span>
+    <ExternalLink className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true"/>
+  </a>)}</div>;

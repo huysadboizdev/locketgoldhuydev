@@ -60,7 +60,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'orders' as AdminTab,
-      label: 'Đơn kích hoạt',
+      label: 'Đơn Locket thủ công',
       icon: PackageCheck,
     },
     {
@@ -72,7 +72,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'netflix' as AdminTab,
-      label: 'Netflix',
+      label: 'Netflix & Locket key',
       icon: Tv,
     },
     {

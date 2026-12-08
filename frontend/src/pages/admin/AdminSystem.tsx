@@ -1,6 +1,8 @@
 import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AnnouncementDialog } from '../../components/common/AnnouncementDialog';
+import { AdminSeasonal } from '../../features/seasonal/AdminSeasonal';
+import { AdminLoginNotice } from '../../features/loginNotice/AdminLoginNotice';
 import {
   Users,
   Globe,
@@ -72,7 +74,7 @@ const AVAILABLE_ICONS: { id: PopupIcon; label: string; icon: React.FC<{ classNam
 ];
 
 export const AdminSystem: React.FC = () => {
-  const [activeSubtab, setActiveSubtab] = useState<'accounts' | 'popup' | 'proxies' | 'tokens' | 'mobileconfig' | 'settings'>('accounts');
+  const [activeSubtab, setActiveSubtab] = useState<'accounts' | 'popup' | 'proxies' | 'tokens' | 'mobileconfig' | 'settings' | 'seasonal'>('accounts');
 
   // Accounts state (Account Pool & Rotator)
   const [accounts, setAccounts] = useState<AdminPoolAccount[]>([]);
@@ -405,6 +407,7 @@ export const AdminSystem: React.FC = () => {
           { id: 'tokens', label: 'Token Cache', icon: Key },
           { id: 'mobileconfig', label: 'Cấu Hình Mobileconfig', icon: Smartphone },
           { id: 'settings', label: 'Bảo Trì & Hệ Thống', icon: Sliders },
+          { id: 'seasonal', label: 'Giao Diện Dịp Lễ', icon: Sparkles },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeSubtab === tab.id;
@@ -440,6 +443,8 @@ export const AdminSystem: React.FC = () => {
           <span>{error}</span>
         </div>
       )}
+
+      {activeSubtab === 'seasonal' && <AdminSeasonal />}
 
       {/* SUBTAB 1: ACCOUNTS POOL (PROTECTED - FEEDING WORKER QUEUE) */}
       {activeSubtab === 'accounts' && (
@@ -545,6 +550,7 @@ export const AdminSystem: React.FC = () => {
       )}
 
       {/* SUBTAB 2: POPUP ANNOUNCEMENT NOTICE (FULL 12 FIELDS & LIVE PREVIEW) */}
+      {activeSubtab === 'popup' && <AdminLoginNotice />}
       {((activeSubtab === 'popup' && !popupLoaded) || (activeSubtab === 'settings' && settings === null)) && (
         <div role="status" className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-5 text-sm text-zinc-400">
           {error ? <><p>Chưa tải được cấu hình. Vui lòng thử lại trước khi chỉnh sửa.</p><button type="button" onClick={() => void loadData()} className="mt-3 rounded-xl border border-zinc-700 px-4 py-2">Thử tải lại</button></>

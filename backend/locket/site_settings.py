@@ -18,13 +18,15 @@ import threading
 import time
 import urllib.parse
 
-from . import db
+from . import db, seasonal, login_notices
 
 
 POPUP_KEY = "popup"
 MAINT_KEY = "maintenance"
 THEME_KEY = "theme"
 LAYOUT_KEY = "layout"
+SEASONAL_KEY = "seasonal"
+LOGIN_NOTICE_KEY = "login_notice"
 
 THEMES = ("gold", "aurora", "sunset", "mono")
 LAYOUTS = ("stacked", "split", "spotlight")
@@ -33,6 +35,8 @@ POPUP_AUDIENCES = ("all", "guests", "logged_in")
 POPUP_DISPLAY_MODES = ("every_visit", "once_per_session", "once_per_version")
 
 _DEFAULTS = {
+    LOGIN_NOTICE_KEY: login_notices.default_config(),
+    SEASONAL_KEY: seasonal.default_config(),
     POPUP_KEY: {
         "enabled": False,
         "version": 1,
@@ -336,6 +340,8 @@ def _read(key):
         return dict(_DEFAULTS[key])
     try:
         raw_val = json.loads(row["value"])
+        if key == LOGIN_NOTICE_KEY:
+            return login_notices.normalize_saved(raw_val)
         if key == POPUP_KEY:
             return _normalize_popup_dict(raw_val)
         merged = dict(_DEFAULTS[key])
@@ -358,6 +364,22 @@ def _write(key, value):
 def get_popup():
     with _lock:
         return _read(POPUP_KEY)
+
+
+def get_login_notice():
+    with _lock:
+        # Deep defaults avoid accidental cross-request mutation of nested templates.
+        return login_notices.normalize_saved(_read(LOGIN_NOTICE_KEY))
+
+
+def set_login_notice(value):
+    with _lock:
+        current=login_notices.normalize_saved(_read(LOGIN_NOTICE_KEY))
+        saved=login_notices.validate_config(value,current)
+        if saved!=current:
+            saved['revision']=current['revision']+1
+            _write(LOGIN_NOTICE_KEY,saved)
+        return saved
 
 
 def set_popup(value):
@@ -449,6 +471,30 @@ _SAFE_PROFILE_RE = re.compile(r"^[a-zA-Z0-9_-]{4,32}$")
 _DEFAULT_DNS_PROFILE = "a1e971"
 
 
+def _seasonal_config_unlocked():
+    try:
+        return seasonal.validate_config(_read(SEASONAL_KEY))
+    except (ValueError, TypeError):
+        return seasonal.default_config()
+
+
+def get_seasonal_config():
+    """Stored preferences only, safe for merging subsequent admin updates."""
+    with _lock:
+        return _seasonal_config_unlocked()
+
+
+def get_seasonal(now=None):
+    return seasonal.resolve(get_seasonal_config(), now)
+
+
+def set_seasonal(value):
+    with _lock:
+        saved = seasonal.validate_config(value, _seasonal_config_unlocked())
+        _write(SEASONAL_KEY, saved)
+    return seasonal.resolve(saved)
+
+
 def get_public_dns_config():
     """Return safe public DNS config derived from NEXTDNS_PROFILE environment variable.
     Never exposes NEXTDNS_KEY or any secret tokens.
@@ -483,11 +529,14 @@ def public_view():
     popup = get_popup()
     popup_public = dict(popup)
     popup_public["active"] = is_popup_active(popup)
+    login_notice=get_login_notice()
     return {
+        "login_notice": {"enabled":login_notice["enabled"],"revision":login_notice["revision"]},
         "popup": popup_public,
         "maintenance": get_maintenance(),
         "theme": get_theme(),
         "layout": get_layout(),
+        "seasonal": get_seasonal(),
         "dns": dns_cfg,
         "nextdns_profile": dns_cfg["profile_id"],
         "nextdns_hostname": dns_cfg["hostname"],

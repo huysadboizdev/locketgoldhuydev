@@ -6,32 +6,60 @@ const FOCUSABLE_SELECTOR = [
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
+  'details > summary',
   '[tabindex]:not([tabindex="-1"])',
   '[contenteditable="true"]',
 ].join(',');
 
+function availableForFocus(element: HTMLElement, container: HTMLElement) {
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    if (node.hidden || node.hasAttribute('inert') || node.getAttribute('aria-hidden') === 'true') return false;
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    if (node.tagName === 'DETAILS' && !(node as HTMLDetailsElement).open) {
+      const summary = Array.from(node.children).find(child => child.tagName === 'SUMMARY');
+      if (!summary?.contains(element)) return false;
+    }
+    if (node === container) break;
+  }
+  return true;
+}
+
 /** Traps keyboard and programmatic focus inside the active (top-most) dialog. */
-export function useFocusTrap<T extends HTMLElement>(active: boolean): RefObject<T | null> {
+export function useFocusTrap<T extends HTMLElement>(active: boolean, open = active): RefObject<T | null> {
   const containerRef = useRef<T>(null);
+  const generation = useRef(0);
+
+  // Suspending a parent trap for a child dialog must not restore the parent's opener.
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const ticket = ++generation.current;
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      // Let nested trap listeners clean up before restoring the original trigger.
+      queueMicrotask(() => {
+        if (generation.current === ticket && opener && document.contains(opener)) opener.focus();
+      });
+    };
+  }, [open]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!active || !container || typeof document === 'undefined') return;
 
-    const previouslyFocused = document.activeElement as HTMLElement | null;
     const getFocusable = () =>
       Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (element) =>
           !element.hasAttribute('disabled') &&
-          element.getAttribute('aria-hidden') !== 'true' &&
-          element.tabIndex !== -1
+          (element.tabIndex !== -1 || element.tagName === 'SUMMARY' && !element.hasAttribute('tabindex')) &&
+          availableForFocus(element, container)
       );
 
     const initialTarget =
       container.querySelector<HTMLElement>('[data-autofocus="true"]') ||
       getFocusable()[0] ||
       container;
-    initialTarget.focus();
+    if (!container.contains(document.activeElement)) initialTarget.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
@@ -61,7 +89,6 @@ export function useFocusTrap<T extends HTMLElement>(active: boolean): RefObject<
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('focusin', handleFocusIn);
-      if (previouslyFocused && document.contains(previouslyFocused)) previouslyFocused.focus();
     };
   }, [active]);
 

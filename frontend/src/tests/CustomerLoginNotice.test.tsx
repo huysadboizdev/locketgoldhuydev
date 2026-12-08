@@ -1,0 +1,65 @@
+import React from 'react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {OverlayProvider} from '../context/OverlayContext';
+import {ToastProvider} from '../context/ToastContext';
+import {CustomerLoginNotice} from '../features/loginNotice/CustomerLoginNotice';
+import {beginNoticeSession} from '../features/loginNotice/session';
+import {fetchLoginNotice} from '../features/loginNotice/api';
+import {readPendingOffer} from '../features/loginNotice/offer';
+const auth=vi.hoisted(()=>({user:{id:7,role:'user'},isAuthenticated:true,isLoading:false,loginSessionId:''}));
+vi.mock('../hooks/useAuth',()=>({useAuth:()=>auth}));
+vi.mock('../features/loginNotice/api',()=>({fetchLoginNotice:vi.fn()}));
+const notice={id:'christmas:2026',revision:1,theme:'christmas' as const,title:'Chào bạn',message:'Giáng sinh vui vẻ',icon:'gift',
+  button_text:'Khám phá dịch vụ',button_url:'/dashboard?tab=wizard',valid_until:null,coupon:null};
+const show=(enabled=true,unavailable=false)=>render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider>
+  <CustomerLoginNotice enabled={enabled} unavailable={unavailable}/></OverlayProvider></ToastProvider></MemoryRouter>);
+beforeEach(()=>{localStorage.clear();sessionStorage.clear();auth.loginSessionId=beginNoticeSession(7);vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice});});
+afterEach(()=>{cleanup();vi.clearAllMocks();vi.useRealTimers();});
+it('shows once per real login and not after a remount/reload',async()=>{
+  let view=show();await screen.findByRole('dialog',{name:'Chào bạn'});
+  fireEvent.click(screen.getByRole('button',{name:'Đóng lời chào'}));view.unmount();
+  view=show();await act(async()=>{});expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  view.unmount();auth.loginSessionId=beginNoticeSession(7);show();await screen.findByRole('dialog',{name:'Chào bạn'});
+});
+it('does not fetch or show while disabled',async()=>{
+  show(false);await act(async()=>{});expect(fetchLoginNotice).not.toHaveBeenCalled();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+it('waits for transactional/maintenance conditions to end',async()=>{
+  const view=show(true,true);await act(async()=>{});expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  view.rerender(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider><CustomerLoginNotice enabled unavailable={false}/></OverlayProvider></ToastProvider></MemoryRouter>);
+  await screen.findByRole('dialog',{name:'Chào bạn'});
+});
+it('revalidates and passes an owned offer to Pro without buying',async()=>{
+  const coupon={id:9,code:'NOEL10',name:'Noel',discount_type:'percent' as const,discount_value:10,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91]};
+  vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice:{...notice,coupon}});
+  show();await screen.findByText('NOEL10');fireEvent.click(screen.getByRole('button',{name:'Dùng ưu đãi'}));
+  await waitFor(()=>expect(readPendingOffer(7)?.code).toBe('NOEL10'));
+  expect(readPendingOffer(8)).toBeNull();expect(fetchLoginNotice).toHaveBeenCalledTimes(2);
+});
+it('does not pass an offer which became invalid while open',async()=>{
+  const coupon={id:9,code:'NOEL10',name:'Noel',discount_type:'percent' as const,discount_value:10,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91]};
+  vi.mocked(fetchLoginNotice).mockResolvedValueOnce({success:true,notice:{...notice,coupon}}).mockResolvedValue({success:true,notice:{...notice,coupon:null}});
+  show();await screen.findByText('NOEL10');fireEvent.click(screen.getByRole('button',{name:'Dùng ưu đãi'}));
+  await screen.findByRole('alert');expect(readPendingOffer(7)).toBeNull();
+});
+it('closing the popup cancels a slow promotion action',async()=>{
+  const coupon={id:9,code:'NOEL10',name:'Noel',discount_type:'percent' as const,discount_value:10,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91]};
+  let finish!:(value:any)=>void;
+  vi.mocked(fetchLoginNotice).mockResolvedValueOnce({success:true,notice:{...notice,coupon}}).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  show();await screen.findByText('NOEL10');fireEvent.click(screen.getByRole('button',{name:'Dùng ưu đãi'}));
+  fireEvent.click(screen.getByRole('button',{name:'Đóng lời chào'}));
+  await act(async()=>finish({success:true,notice:{...notice,coupon}}));
+  expect(readPendingOffer(7)).toBeNull();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+it('uses server time to remove and refresh an expiring offer even while waiting to show',async()=>{
+  vi.useFakeTimers();vi.setSystemTime(new Date('2020-01-01T00:00:00Z'));
+  const coupon={id:9,code:'NOEL10',name:'Noel',discount_type:'percent' as const,discount_value:10,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91]};
+  vi.mocked(fetchLoginNotice).mockResolvedValueOnce({success:true,server_now:'2030-01-01T00:00:00Z',notice:{...notice,coupon,valid_until:'2030-01-01T00:00:01Z'}} as any)
+    .mockResolvedValue({success:true,notice:{...notice,coupon:null}});
+  show(true,true);await act(async()=>{});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1001);});
+  expect(fetchLoginNotice).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('NOEL10')).not.toBeInTheDocument();
+});

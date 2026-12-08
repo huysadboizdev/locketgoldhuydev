@@ -354,6 +354,7 @@ export async function createPlanPayment(data: {
   idempotency_key?: string;
   coupon_code?: string;
   lookup_token?: string;
+  review_token?: string;
 }): Promise<PlanPaymentResponse> {
   return apiClient<PlanPaymentResponse>('/api/payments/plan', {
     method: 'POST',
@@ -399,6 +400,7 @@ export async function purchasePlanWithCoin(data: {
   idempotency_key?: string;
   coupon_code?: string;
   lookup_token?: string;
+  review_token?: string;
 }): Promise<CoinPurchaseResponse> {
   return apiClient<CoinPurchaseResponse>('/api/orders/coin', {
     method: 'POST',
@@ -409,6 +411,10 @@ export async function purchasePlanWithCoin(data: {
 /**
  * Lấy danh sách các đơn kích hoạt của người dùng hiện tại
  */
+export async function fetchOrderHistory(limit = 20, offset = 0, service: import('../types/orderHistory').OrderHistoryFilter = 'all') {
+  return apiClient<import('../types/orderHistory').OrderHistoryResponse>(`/api/orders/history?service=${service}&limit=${limit}&offset=${offset}`, {cache: 'no-store'});
+}
+
 export async function fetchUserOrders(limit = 20, offset = 0): Promise<OrdersListResponse> {
   return apiClient<OrdersListResponse>(`/api/orders?limit=${limit}&offset=${offset}`, {
     method: 'GET',

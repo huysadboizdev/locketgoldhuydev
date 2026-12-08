@@ -271,7 +271,8 @@ def netflix_orders_list():
         job = storage.get_job_for_order(order["id"])
         safe = {key: order.get(key) for key in ("id","order_code","user_id","username","email","plan_code",
             "plan_name_snapshot","amount_vnd","coin_amount","payment_method","payment_order_id","settled_payment_order_id","status",
-            "provider_request_id","provider_trans_id","error_code","error_message","created_at","updated_at","completed_at")}
+            "provider_request_id","provider_trans_id","error_code","error_message","created_at","updated_at","completed_at",
+            "product_type","duration_days_snapshot")}
         safe["provider_job"] = {key: job.get(key) for key in ("status","attempt_count","next_attempt_at","last_error_code","last_error_message")} if job else None
         safe["payment_review"] = storage.payment_review(order)
         items.append(safe)
@@ -299,7 +300,8 @@ def netflix_order_reconcile(order_id):
     if not order:
         return jsonify(success=False, error="not_found"), 404
     try:
-        provider_order = client.NetflixClient().get_order(order["provider_request_id"], order["plan_code"])
+        options = {"product_type": "locket"} if order.get("product_type") == "locket" else {}
+        provider_order = client.NetflixClient().get_order(order["provider_request_id"], order["plan_code"], **options)
         if provider_order:
             saved = storage.reconcile_complete(order_id, provider_order, service.encrypt_key(provider_order["keys"][0]))
             _audit("netflix.order.reconcile.success", "netflix_order", order_id,
@@ -746,7 +748,8 @@ def plans_create():
     slug = (data.get("slug") or data.get("code") or "").strip().lower()
     short_desc = (data.get("short_description") or data.get("description") or "").strip()
     product_id = (data.get("product_id") or slug or "").strip()
-    raw_duration = data.get("duration_days", 30)
+    activation_provider = (data.get("activation_provider") or "legacy_locket").strip().lower()
+    raw_duration = data.get("duration_days", None if activation_provider == "manual_locket_pro" else 30)
     raw_price = data.get("price_vnd")
     features = data.get("features", [])
     platforms = data.get("supported_platforms") or data.get("platform") or "all"
@@ -759,7 +762,6 @@ def plans_create():
     inventory_status = data.get("inventory_status", "in_stock")
     ios_fulfillment_mode = data.get("ios_fulfillment_mode")
     android_fulfillment_mode = data.get("android_fulfillment_mode")
-    activation_provider = (data.get("activation_provider") or "legacy_locket").strip().lower()
     warranty_months = data.get("warranty_months")
     warranty_policy = data.get("warranty_policy")
     provider_category = data.get("provider_category")
@@ -878,7 +880,10 @@ def plans_toggle(plan_id: int):
     )
     if bool_error:
         return bool_error
-    ok = db.update_plan(plan_id, is_active=1 if new_active else 0)
+    try:
+        ok = db.update_plan(plan_id, is_active=1 if new_active else 0)
+    except ValueError as exc:
+        return jsonify(success=False, error="validation_error", msg=str(exc)), 400
     if not ok:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy gói."}), 404
     updated = db.get_plan_by_id(plan_id, public=False)
@@ -902,6 +907,29 @@ def plans_delete(plan_id: int):
 
 
 # ---- Payments Management ----
+
+@admin_api_bp.route("/transactions", methods=["GET"])
+@admin_token_required
+def transactions_list():
+    from . import admin_transactions
+    limit, offset = _parse_pagination(10)
+    try:
+        result = admin_transactions.list_transactions(query=request.args.get('q', ''), status=request.args.get('status', ''),
+            purpose=request.args.get('purpose', ''), limit=limit, offset=offset)
+    except ValueError:
+        return jsonify(success=False, error='INVALID_TRANSACTION_FILTER'), 400
+    return jsonify(make_list_envelope(result['items'], result['total'], limit, offset))
+
+
+@admin_api_bp.route("/transactions/key/<int:order_id>", methods=["GET"])
+@admin_token_required
+def transaction_key_detail(order_id):
+    from . import admin_transactions
+    result = admin_transactions.list_transactions(order_id=order_id, limit=1)
+    if not result['items']:
+        return jsonify(success=False, error='not_found'), 404
+    return jsonify(success=True, transaction=result['items'][0])
+
 
 @admin_api_bp.route("/payments", methods=["GET"])
 @admin_token_required
@@ -1784,6 +1812,26 @@ def mobileconfig_history():
 
 # ---- System Site Settings ----
 
+@admin_api_bp.route("/seasonal", methods=["GET"])
+@admin_token_required
+def seasonal_get():
+    return jsonify({"success": True, "seasonal": site_settings.get_seasonal()})
+
+
+@admin_api_bp.route("/seasonal", methods=["PUT"])
+@admin_token_required
+def seasonal_set():
+    body = request.get_json(silent=True)
+    try:
+        before = site_settings.get_seasonal_config()
+        saved = site_settings.set_seasonal(body)
+    except ValueError as exc:
+        return jsonify({"success": False, "error": "validation_error", "msg": str(exc)}), 400
+    _audit("seasonal_update", "setting", "seasonal", before=before,
+           after=site_settings.get_seasonal_config())
+    return jsonify({"success": True, "seasonal": saved})
+
+
 @admin_api_bp.route("/popup", methods=["GET"])
 @admin_token_required
 def popup_get():
@@ -1954,6 +2002,37 @@ def site_settings_set_composite():
     return jsonify({"success": True, "settings": updated, "msg": "Đã lưu cài đặt hệ thống thành công."})
 
 
+@admin_api_bp.route('/login-notice', methods=['GET','PUT'])
+@admin_token_required
+def login_notice_settings():
+    if request.method!='PUT':
+        return jsonify({'success':True,'config':site_settings.get_login_notice()})
+    try:
+        before=site_settings.get_login_notice()
+        saved=site_settings.set_login_notice(request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify({'success':False,'error':'validation_error','msg':str(exc)}),400
+    if saved!=before:
+        _audit('login_notice_update','setting','login_notice',before=before,after=saved)
+    return jsonify({'success':True,'config':saved})
+
+
+@admin_api_bp.route('/login-notice/preview', methods=['POST'])
+@admin_token_required
+def login_notice_preview():
+    from . import login_notices
+    body=request.get_json(silent=True)
+    if not isinstance(body,dict) or set(body)-{'config','scene','coupon_scenario'}:
+        return jsonify({'success':False,'error':'validation_error','msg':'Dữ liệu xem thử không hợp lệ.'}),400
+    try:
+        config=login_notices.validate_config(body.get('config'),site_settings.get_login_notice())
+        result=login_notices.resolve_notice(config,dict(g.current_user),
+            preview_scene=body.get('scene','ordinary'),coupon_scenario=body.get('coupon_scenario','eligible'))
+    except ValueError as exc:
+        return jsonify({'success':False,'error':'validation_error','msg':str(exc)}),400
+    return jsonify(result)
+
+
 # ---- Audit Logs Query Endpoint ----
 
 @admin_api_bp.route("/audit-logs", methods=["GET"])
@@ -2014,7 +2093,7 @@ def coupons_create():
     plan_ids = data.get("plan_ids") if "plan_ids" in data else data.get("applicable_plan_ids", [])
 
     starts_at_ts = None
-    if starts_at:
+    if starts_at is not None:
         try:
             starts_at_ts = datetime.fromisoformat(str(starts_at).replace("Z", "+00:00")).timestamp()
         except Exception:
@@ -2024,7 +2103,7 @@ def coupons_create():
                 return jsonify({"success": False, "error": "invalid_date", "msg": "Ngày bắt đầu không hợp lệ."}), 400
 
     ends_at_ts = None
-    if ends_at:
+    if ends_at is not None:
         try:
             ends_at_ts = datetime.fromisoformat(str(ends_at).replace("Z", "+00:00")).timestamp()
         except Exception:
@@ -2093,29 +2172,23 @@ def coupons_update(coupon_id):
 
     starts_at_ts = None
     if starts_at is not None:
-        if starts_at:
+        try:
+            starts_at_ts = datetime.fromisoformat(str(starts_at).replace("Z", "+00:00")).timestamp()
+        except Exception:
             try:
-                starts_at_ts = datetime.fromisoformat(str(starts_at).replace("Z", "+00:00")).timestamp()
+                starts_at_ts = float(starts_at)
             except Exception:
-                try:
-                    starts_at_ts = float(starts_at)
-                except Exception:
-                    return jsonify({"success": False, "error": "invalid_date", "msg": "Ngày bắt đầu không hợp lệ."}), 400
-        else:
-            starts_at_ts = None
+                return jsonify({"success": False, "error": "invalid_date", "msg": "Ngày bắt đầu không hợp lệ."}), 400
 
     ends_at_ts = None
     if ends_at is not None:
-        if ends_at:
+        try:
+            ends_at_ts = datetime.fromisoformat(str(ends_at).replace("Z", "+00:00")).timestamp()
+        except Exception:
             try:
-                ends_at_ts = datetime.fromisoformat(str(ends_at).replace("Z", "+00:00")).timestamp()
+                ends_at_ts = float(ends_at)
             except Exception:
-                try:
-                    ends_at_ts = float(ends_at)
-                except Exception:
-                    return jsonify({"success": False, "error": "invalid_date", "msg": "Ngày kết thúc không hợp lệ."}), 400
-        else:
-            ends_at_ts = None
+                return jsonify({"success": False, "error": "invalid_date", "msg": "Ngày kết thúc không hợp lệ."}), 400
 
     try:
         updated = db.update_coupon(
@@ -2128,8 +2201,8 @@ def coupons_update(coupon_id):
             min_order_vnd=raw_min if "min_order_vnd" in data else current["min_order_vnd"],
             usage_limit_total=raw_total_lim if "usage_limit_total" in data else current["usage_limit_total"],
             usage_limit_per_user=raw_user_lim if "usage_limit_per_user" in data else current["usage_limit_per_user"],
-            starts_at=starts_at_ts if starts_at is not None else current["starts_at"],
-            ends_at=ends_at_ts if ends_at is not None else current["ends_at"],
+            starts_at=starts_at_ts if "starts_at" in data else current["starts_at"],
+            ends_at=ends_at_ts if "ends_at" in data else current["ends_at"],
             is_active=is_active,
             plan_ids=plan_ids,
         )

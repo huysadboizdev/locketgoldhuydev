@@ -23,6 +23,18 @@ import type {
   AdminProviderJobsResponse,
 } from '../types/admin';
 import type { AnnouncementPopup } from '../types/api';
+import type { SeasonalConfig, SeasonalSettings } from '../features/seasonal/types';
+
+export function getAdminSeasonal() {
+  return apiClient<{ success: boolean; seasonal: SeasonalSettings }>('/api/admin/seasonal');
+}
+
+export function updateAdminSeasonal(payload: SeasonalConfig) {
+  return apiClient<{ success: boolean; seasonal: SeasonalSettings }>('/api/admin/seasonal', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
 
 // Overview
 export async function fetchAdminOverview(range: AdminTimeRange = '30d'): Promise<AdminOverviewResponse> {
@@ -159,6 +171,16 @@ export async function fetchAdminPayments(params: FetchPaymentsParams = {}): Prom
   if (params.limit) sp.set('limit', String(params.limit));
   const query = sp.toString();
   return apiClient<AdminPaymentsListResponse>(`/api/admin/payments${query ? `?${query}` : ''}`);
+}
+
+export async function fetchAdminTransactions(params: FetchPaymentsParams = {}): Promise<AdminPaymentsListResponse> {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') sp.set(key, String(value));
+  return apiClient<AdminPaymentsListResponse>(`/api/admin/transactions?${sp.toString()}`, {cache: 'no-store'});
+}
+
+export async function fetchAdminKeyTransaction(orderId: number) {
+  return apiClient<{success: boolean; transaction: AdminPaymentsListResponse['items'][number]}>(`/api/admin/transactions/key/${orderId}`, {cache: 'no-store'});
 }
 
 export async function confirmAdminPayment(paymentId: number, bankTxId?: string) {

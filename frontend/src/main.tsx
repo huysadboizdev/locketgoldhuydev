@@ -8,6 +8,7 @@ import { OverlayProvider } from './context/OverlayContext';
 import { ToastViewport } from './components/common/ToastViewport';
 import App from './App';
 import './index.css';
+import './features/seasonal/seasonal.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

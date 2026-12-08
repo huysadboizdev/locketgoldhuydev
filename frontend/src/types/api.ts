@@ -165,6 +165,8 @@ export interface ValidateCouponResponse {
 }
 
 export interface SiteSettingsResponse {
+  login_notice?: {enabled:boolean;revision:number};
+  seasonal?: import('../features/seasonal/types').SeasonalSettings;
   success: boolean;
   maintenance: MaintenanceConfig;
   maintenance_active: boolean;
@@ -344,7 +346,7 @@ export interface CreatorsResponse {
 
 export type FulfillmentMode = 'auto_activation' | 'manual_contact' | 'apk_download' | 'disabled';
 
-export type ActivationProvider = 'legacy_locket' | 'lunakey' | 'manual_locket';
+export type ActivationProvider = 'legacy_locket' | 'lunakey' | 'manual_locket' | 'manual_locket_pro';
 
 export interface PlanItem {
   duration_value?: number | null;
