@@ -15,6 +15,10 @@
 @media(max-width:380px){.pro-plan-card{padding-left:17px;padding-right:17px}.pro-plan-heading h3{font-size:1.25rem}.pro-gifts{padding-left:8px;padding-right:8px}.pro-gifts li{gap:6px}.pro-gift-name{font-size:.75rem}.pro-app-icon{width:27px;height:27px}.pro-gift-heading h4{font-size:.625rem}.pro-gift-heading>span{font-size:.625rem}.pro-gift-label{font-size:.5625rem}}
 @media(prefers-reduced-motion:reduce){.pro-plan-card{transition:none}}
 
+/* A single SVG must use the frame's definite size, not an implicit grid row. */
+.pro-app-icon{display:inline-flex;align-items:center;justify-content:center}
+.pro-app-icon>svg{width:100%;height:100%;flex:none}
+
 /* Comparison cards stay compact; the detail dialog retains its full-size layout. */
 .pro-plan-card{container:pro-card / inline-size;padding:32px 16px 14px;border-radius:16px}
 .pro-plan-card .pro-plan-heading{min-height:52px;gap:10px}

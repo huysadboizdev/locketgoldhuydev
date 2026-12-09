@@ -5,9 +5,10 @@ const {responseFor}=require('./admin_responsive_check.cjs');
 const base=process.env.ADMIN_PREVIEW_URL||'http://localhost:3000',output=fs.mkdtempSync(path.join(os.tmpdir(),'pro-catalog-'));
 const stress=process.argv.includes('--stress');
 const responsive=process.argv.includes('--responsive');
+const allPopular=process.argv.includes('--all-popular');
 const viewportHeights={320:568,360:800,375:812,390:844,412:915,430:932,568:320,600:960,768:1024,812:375,820:1180,844:390,1024:768,1180:820,1280:720,1366:768,1440:900,1536:960,1904:926};
 const features=['Quay video 30 giây có mic','Up ảnh, video từ bộ sưu tập','Khung widget tự chọn','Photobooth miễn phí','Filter AI 9999 lượt/ngày','Quà tặng kèm theo','Tặng Spotify Premium','Tặng YouTube Premium','Tặng SoundCloud Go+','Tặng Wink VIP'];
-const plans=[['Dùng Thử',1,5000],['1 Năm',365,100000],['Gói dài hạn',4000,160000]].map(([name,days,price],index)=>({id:9+index,name:'Locket Gold Pro 4 in 1 '+name,slug:'pro-fixture-'+index,duration_days:days,price_vnd:price,price_coin:price/1000,service_type:'locket',activation_provider:'manual_locket_pro',supported_platforms:'ios',ios_fulfillment_mode:'manual_contact',android_fulfillment_mode:'disabled',inventory_status:'in_stock',is_active:true,is_popular:index===1,features}));
+const plans=[['Dùng Thử',1,5000],['1 Năm',365,100000],['Gói dài hạn',4000,160000]].map(([name,days,price],index)=>({id:9+index,name:'Locket Gold Pro 4 in 1 '+name,slug:'pro-fixture-'+index,duration_days:days,price_vnd:price,price_coin:price/1000,service_type:'locket',activation_provider:'manual_locket_pro',supported_platforms:'ios',ios_fulfillment_mode:'manual_contact',android_fulfillment_mode:'disabled',inventory_status:'in_stock',is_active:true,is_popular:allPopular||index===1,features}));
 const ordinaryPlan={...plans[0],id:20,name:'Ordinary manual Gold fixture',activation_provider:'legacy',is_popular:false};
 const ordinaryKey={plan:'gold-fixture',product:'locket',name:'Ordinary Gold API fixture',months:1,price:15000,stock:10,available:true};
 if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách có nhu cầu sử dụng nhiều ứng dụng';plans[1].short_description='Mô tả dài do admin nhập để khách kiểm tra đầy đủ thông tin trước khi thanh toán. '.repeat(6);features.push('Ghi chú riêng '+ 'NoiDungRatDaiKhongCoKhoangTrang'.repeat(8));}
@@ -58,7 +59,7 @@ if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách 
       }
       if(stress)await page.addStyleTag({content:':root{font-size:200%!important}'});
       assert.equal(await cards.count(),3);assert.equal(await page.getByRole('img',{name:'Spotify',exact:true}).count(),3);
-      assert.equal(await page.getByText('Phổ biến nhất',{exact:true}).count(),1);
+      assert.equal(await page.getByText('Phổ biến nhất',{exact:true}).count(),allPopular?3:1);
       for(const width of widths) {
         await page.setViewportSize({width,height:viewportHeights[width]||960});
         for(const theme of ['light','dark']) {
@@ -70,6 +71,11 @@ if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách 
             const r=el.getBoundingClientRect();return {x:r.x,right:r.right,bottom:r.bottom,height:r.height,width:r.width,parent:el.parentElement.clientWidth,scroll:el.scrollWidth,client:el.clientWidth};})}));
           assert(layout.document<=width+1&&layout.cards.every(card=>card.x>=-1&&card.right<=width+1&&card.scroll<=card.client+1),JSON.stringify(layout));
           assert(layout.cards.every(card=>card.width>=Math.min(layout.minCard,card.parent)-1),'Cards must remain readable inside the sidebar layout: '+JSON.stringify(layout));
+          const icons=await cards.locator('.pro-app-icon').evaluateAll(elements=>elements.map(el=>{
+            const box=el.getBoundingClientRect(),svg=el.querySelector('svg').getBoundingClientRect();
+            return{box:{x:box.x,y:box.y,width:box.width,height:box.height},svg:{x:svg.x,y:svg.y,width:svg.width,height:svg.height}};
+          }));
+          assert(icons.every(({box,svg})=>Math.abs(svg.width-box.width)<.5&&Math.abs(svg.height-box.height)<.5&&Math.abs(svg.x-box.x)<.5&&Math.abs(svg.y-box.y)<.5),'App SVG must fit its square icon frame: '+JSON.stringify(icons));
           if(width>=1500&&!stress)assert(layout.cards.every(card=>card.bottom<=page.viewportSize().height-12),'All standard Pro plans should fit the desktop view: '+JSON.stringify(layout));
           const helper=await page.getByRole('button',{name:'Mở tinh linh hướng dẫn',exact:true}).boundingBox();assert(helper&&helper.width<=64&&helper.height<=64,'Helper must stay compact on Pro catalog');
           checks.push({engine,width,theme,scene:'catalog',layout});if(!responsive||theme==='light')await page.screenshot({path:path.join(output,`${engine}-${width}-${theme}-cards.png`),fullPage:!responsive||!stress,scale:'css'});

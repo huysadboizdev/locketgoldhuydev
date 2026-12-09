@@ -77,6 +77,14 @@ Kiểm tra đã tái hiện và sửa hai vấn đề: header sticky chiếm 285
 
 Xác minh cuối: 403 frontend tests đạt, build thành công; 76 trường hợp responsive thường + 76 trường hợp stress đều đạt, không lỗi runtime/tràn ngang, thao tác chạm nâng cấp mở popup được, nút đóng/chọn gói có vùng bấm ít nhất 44px. Đây là kiểm tra trình duyệt mô phỏng, không phải thử trên máy vật lý. Báo cáo/ảnh thường: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-BZRwZU`; stress: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-I7Q3Ql`. Thay đổi ở local, chưa push.
 
+## Sửa icon tràn khung — 09/12/2026
+
+So sánh cùng dữ liệu gói cho thấy local và production có cùng màu/vị trí khung. Đã tái hiện lỗi độc lập: khung app 24×24px nhưng SVG có kích thước 24×30px do intrinsic height kết hợp implicit grid row. SVG tràn 6px và chạm nhãn FREE.
+
+Khung app chuyển sang inline-flex, SVG dùng width/height 100% theo kích thước cố định của khung. Không đổi màu gói nổi bật, cờ is_popular, icon Locket, giá hoặc dữ liệu gói. Thêm phép đo SVG phải khớp cả vị trí và kích thước khung vào browser regression; thêm chế độ `--all-popular` để tái hiện cấu hình cả ba gói nổi bật trên VPS.
+
+Xác minh: test mới thất bại trước sửa; sau sửa 32 ca với cả ba gói xanh + 32 ca chữ 200%/nội dung dài trên Chromium/WebKit đạt, SVG không tràn. Toàn bộ 403 frontend tests và build đạt. Artifact thường: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-WpOoSz`; stress: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-0yySGO`.
+
 ## Module cũ (lưu trữ)
 
 Photobooth (`manual_locket`) và Spotify bán riêng không còn nhận gói/đơn/QR mới. Các mục này không xuất hiện như danh mục mua mới. Lịch sử vẫn giữ nhãn và snapshot cũ, admin vẫn xử lý/hoàn tiền các đơn đã mua. Không đổi tên hoặc provider của đơn cũ thành Pro.
