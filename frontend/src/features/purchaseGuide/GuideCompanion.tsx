@@ -67,6 +67,7 @@ export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean
   const step = state.journey ? currentGuideStep(state.journey, progress) : null;
   const showWelcome = !automaticPanel && !(isCustomerDashboard && suppressDashboardWelcome) && guide.welcomeAllowed && !hasActiveOverlay && !unavailable && !busy && !view;
   const currentTab = new URLSearchParams(location.search).get('tab');
+  const compactLauncher=isCustomerDashboard&&currentTab==='wizard';
   const inGuideModule = authenticated
     ? isCustomerDashboard && (state.journey === 'activation' ? currentTab === 'wizard' : currentTab === state.product)
     : isLandingGuest;
@@ -109,7 +110,7 @@ export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean
       onDismiss={guide.dismiss} login={!authenticated ? () => goToAuth('login') : undefined} register={!authenticated ? () => goToAuth('register') : undefined}/>}
     {!hasActiveOverlay && !showCoach && <motion.button type="button" aria-label="Mở tinh linh hướng dẫn" title="Hướng dẫn mua và hỗ trợ" onClick={() => {guide.acknowledge();setView('menu');}}
       initial={reduceMotion ? false : {opacity: 0, y: 10}} animate={{opacity: 1, y: 0}}
-      className="seasonal-companion fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-3 z-50 flex h-16 items-center gap-1 rounded-full border border-amber-200 bg-gradient-to-br from-white to-amber-100 pr-4 shadow-lg shadow-amber-900/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 dark:border-amber-700 dark:from-zinc-800 dark:to-amber-950 md:bottom-5 md:right-6"><Sprite expression={expression}/><span className="text-left text-[11px] font-extrabold leading-4 text-amber-900 dark:text-amber-200">Tinh linh<small className="block text-[10px] font-medium text-zinc-500 dark:text-zinc-400">Hướng dẫn & hỗ trợ</small></span></motion.button>}
+      className={`seasonal-companion fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-3 z-50 flex items-center gap-1 rounded-full border border-amber-200 bg-gradient-to-br from-white to-amber-100 shadow-lg shadow-amber-900/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 dark:border-amber-700 dark:from-zinc-800 dark:to-amber-950 md:bottom-5 md:right-6 ${compactLauncher?'h-[56px] w-[56px] justify-center !right-2 pr-0':'h-16 pr-4'}`}><Sprite expression={expression} className={compactLauncher?'h-[52px] w-[52px]':'h-16 w-16'}/><span className={compactLauncher?'sr-only':'text-left text-[11px] font-extrabold leading-4 text-amber-900 dark:text-amber-200'}>Tinh linh<small className="block text-[10px] font-medium text-zinc-500 dark:text-zinc-400">Hướng dẫn & hỗ trợ</small></span></motion.button>}
     {view && <ModalPortal isOpen onClose={() => setView(null)} className="max-w-md overflow-y-hidden" ariaLabelledBy={titleId}>
       <div className="flex shrink-0 items-center gap-2 border-b border-amber-100 bg-gradient-to-br from-amber-50 to-white p-3 dark:border-amber-900/40 dark:from-amber-950/30 dark:to-zinc-900 sm:gap-3 sm:p-4">
         <Sprite expression={expression} className={isWelcomePanel ? 'h-14 w-14 sm:h-16 sm:w-16' : 'h-10 w-10 sm:h-16 sm:w-16'}/>

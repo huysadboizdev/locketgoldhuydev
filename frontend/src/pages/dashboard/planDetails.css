@@ -1,0 +1,14 @@
+.plan-details-shell{max-height:calc(100dvh - 2rem)}
+.plan-details-body{overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-gutter:stable}
+.plan-details-footer>button{min-height:44px;overflow-wrap:anywhere}
+@media(max-height:600px){
+  .plan-details-header{padding:10px 14px}
+  .plan-details-body{padding:12px 14px}
+  .plan-details-footer{padding:10px 14px;gap:8px}
+  .plan-details-footer>button{padding:10px 12px;font-size:.75rem;line-height:1.4}
+}
+@media(max-height:400px){
+  .plan-details-header button{width:44px;height:44px}
+  .plan-details-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+  .plan-details-footer>button{min-width:0;width:100%}
+}

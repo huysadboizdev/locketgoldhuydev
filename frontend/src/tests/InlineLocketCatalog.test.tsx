@@ -54,11 +54,12 @@ it('shows ordinary Locket alongside Pro in the same grid and filters locally', a
 });
 
 it('opens the dedicated Pro module without a mixed catalog or Gold filters', () => {
-  render(<OverlayProvider><ActivationWizard plans={[pro]} isLoadingPlans={false} serviceScope="pro"
+  render(<OverlayProvider><ActivationWizard plans={[pro, {...pro, id: 12, name: 'Ordinary manual Gold', activation_provider: 'legacy'}]} isLoadingPlans={false} serviceScope="pro"
     includeLocketKeys userCoinBalance={1000} onRefreshWallet={vi.fn()} onGoToTopup={vi.fn()} /></OverlayProvider>);
   expect(screen.getByRole('button', {name: /Xem chi tiết gói Pro admin supplied/})).toBeInTheDocument();
   expect(screen.queryByRole('button', {name: 'Tất cả'})).not.toBeInTheDocument();
   expect(screen.queryByRole('button', {name: 'Locket Gold', exact: true})).not.toBeInTheDocument();
+  expect(screen.queryByText('Ordinary manual Gold')).not.toBeInTheDocument();
   expect(api.fetchNetflixProducts).not.toHaveBeenCalled();
 });
 

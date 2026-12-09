@@ -41,8 +41,8 @@ vi.mock('../hooks/useReviews', () => ({
 vi.mock('../hooks/useLiveRefresh', () => ({ useLiveRefresh: vi.fn() }));
 vi.mock('../components/layout/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../pages/dashboard/OverviewView', () => ({ OverviewView: () => null }));
-vi.mock('../pages/dashboard/ActivationWizard', () => ({ ActivationWizard: ({includeLocketKeys, onGoToOrders}: {includeLocketKeys?: boolean; onGoToOrders?: () => void}) =>
-  <div data-testid="wizard-catalog" data-include-locket-keys={String(!!includeLocketKeys)}><button onClick={onGoToOrders}>Xem tất cả đơn hàng</button></div> }));
+vi.mock('../pages/dashboard/ActivationWizard', () => ({ ActivationWizard: ({includeLocketKeys, serviceScope, onGoToOrders}: {includeLocketKeys?: boolean; serviceScope?: 'pro'; onGoToOrders?: () => void}) =>
+  <div data-testid="wizard-catalog" data-service-scope={serviceScope} data-include-locket-keys={String(!!includeLocketKeys)}><button onClick={onGoToOrders}>Xem tất cả đơn hàng</button></div> }));
 vi.mock('../pages/dashboard/NetflixStore', () => ({NetflixStore: function MockStore({productType, onGoToOrders}: {productType?: string; onGoToOrders?: () => void}) {
   const identity = React.useRef(Math.random());
   return <div data-testid="keyshop-section" data-instance={identity.current}>{productType}<button onClick={onGoToOrders}>Xem tất cả đơn hàng</button></div>;
@@ -52,9 +52,9 @@ vi.mock('../pages/dashboard/OrdersView', () => ({ OrdersView: () => <div data-te
 vi.mock('../pages/dashboard/FeedbackView', () => ({ FeedbackView: () => null }));
 vi.mock('../components/reviews/PostServiceReviewPrompt', () => ({ PostServiceReviewPrompt: () => null }));
 
-function renderDashboard() {
+function renderDashboard(entry = '/dashboard') {
   const view = render(
-    <MemoryRouter initialEntries={['/dashboard']}>
+    <MemoryRouter initialEntries={[entry]}>
       <OverlayProvider><PurchaseGuideProvider scope="user:1"><DashboardPage /><GuideCompanion authenticated /></PurchaseGuideProvider></OverlayProvider>
     </MemoryRouter>
   );
@@ -88,11 +88,25 @@ describe('dashboard support launcher', () => {
     expect(screen.getByTestId('keyshop-section')).toHaveAttribute('data-instance', identity);
   });
 
-  it('includes ordinary Locket products within the Pro plan selection screen', () => {
+  it.each([0, 1])('opens only Pro from navigation button %i', (index) => {
     renderDashboard();
-    fireEvent.click(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})[0]);
-    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-include-locket-keys', 'true');
+    fireEvent.click(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})[index]);
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-service-scope', 'pro');
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-include-locket-keys', 'false');
     expect(screen.queryByTestId('keyshop-section')).not.toBeInTheDocument();
+  });
+
+  it.each(['/dashboard?tab=wizard', '/dashboard?tab=wizard&service=pro'])('keeps direct Pro entry isolated: %s', (entry) => {
+    renderDashboard(entry);
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-service-scope', 'pro');
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-include-locket-keys', 'false');
+  });
+
+  it('opens only Pro from the new activation shortcut', () => {
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', {name: 'Kích hoạt mới'}));
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-service-scope', 'pro');
+    expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-include-locket-keys', 'false');
   });
 
   it('keeps a clearly labeled support button visible on the dashboard', () => {

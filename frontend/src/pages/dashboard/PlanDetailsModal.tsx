@@ -3,6 +3,9 @@ import { MANUAL_LOCKET_PRO_WAIT_MESSAGE, isPlanAvailableForNewSale } from '../..
 import { SPOTIFY_DESCRIPTION, formatSpotifyDuration } from '../../utils/spotify';
 import { PlanItem } from '../../types/api';
 import { ModalPortal } from '../../components/common/ModalPortal';
+import {ProBenefits} from '../../features/proCatalog/ProBenefits';
+import {splitProBenefits} from '../../features/proCatalog/benefits';
+import './planDetails.css';
 import {
   Apple,
   Smartphone,
@@ -70,6 +73,8 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
   };
 
   const features = Array.isArray(plan.features) ? plan.features : [];
+  const proBenefits=plan.activation_provider==='manual_locket_pro'?splitProBenefits(features):null;
+  const featureCount=proBenefits?proBenefits.benefits.length+proBenefits.gifts.length:features.length;
 
   return (
     <ModalPortal
@@ -79,10 +84,10 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
       ariaDescribedBy="plan-details-desc"
       className="max-w-xl !overflow-hidden !rounded-3xl !border !border-amber-500/25 dark:!border-zinc-800"
     >
-      <div className="relative flex min-h-0 w-full flex-col overflow-hidden">
+      <div className="plan-details-shell relative flex min-h-0 w-full flex-col overflow-hidden">
         {/* Decorative Top Accent Bar */}
         <div
-          className={`h-1.5 w-full ${
+          className={`h-1.5 w-full shrink-0 ${
             isPopular
               ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-amber-300'
               : 'bg-gradient-to-r from-zinc-200 via-amber-400/50 to-zinc-200 dark:from-zinc-800 dark:via-amber-500/40 dark:to-zinc-800'
@@ -90,7 +95,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
         />
 
         {/* Modal Header */}
-        <div className="p-4 sm:p-6 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
+        <div className="plan-details-header shrink-0 p-4 sm:p-6 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {/* Platform Badge */}
@@ -137,14 +142,17 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Đóng cửa sổ chi tiết gói"
-              className="p-1.5 -mr-1 -mt-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          {/* Plan Name & Description */}
-          <div className="mt-3">
+        </div>
+
+        {/* Modal Body - Scrollable */}
+        <div className="plan-details-body min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
+          <div>
             <h2
               id="plan-details-title"
               className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white tracking-tight break-words"
@@ -160,10 +168,6 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </p>
             )}
           </div>
-        </div>
-
-        {/* Modal Body - Scrollable */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
           {plan.activation_provider === 'manual_locket_pro' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_PRO_WAIT_MESSAGE}</p>}
           {/* Price & Term Highlight Card */}
           <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] dark:bg-amber-500/[0.07] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -201,12 +205,12 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-amber-500" />
-                <span>Toàn bộ quyền lợi gói cước ({features.length})</span>
+                <span>Toàn bộ quyền lợi gói cước ({featureCount})</span>
               </h3>
               <span className="text-[11px] text-zinc-400">{plan.activation_provider === 'manual_locket_pro' ? 'Admin xử lý' : 'Kích hoạt trực tiếp'}</span>
             </div>
 
-            {features.length > 0 ? (
+            {plan.activation_provider==='manual_locket_pro'?<ProBenefits features={features}/>:features.length > 0 ? (
               <ul className="space-y-2" aria-label="Danh sách quyền lợi">
                 {features.map((feature, idx) => (
                   <li
@@ -222,14 +226,14 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </ul>
             ) : (
               <div className="rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 p-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
-                {plan.activation_provider === 'manual_locket_pro' ? 'Chưa có thông tin quyền lợi bổ sung.' : plan.service_type === 'spotify' ? 'Nâng cấp Spotify Premium. Thời gian xử lý dự kiến 30 phút đến 1 giờ sau thanh toán.' : 'Gói dịch vụ đã bao gồm toàn bộ quyền lợi VIP Locket Gold cao cấp.'}
+                {plan.service_type === 'spotify' ? 'Nâng cấp Spotify Premium. Thời gian xử lý dự kiến 30 phút đến 1 giờ sau thanh toán.' : 'Gói dịch vụ đã bao gồm toàn bộ quyền lợi VIP Locket Gold cao cấp.'}
               </div>
             )}
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 sm:p-5 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/90 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+        <div className="plan-details-footer shrink-0 p-4 sm:p-5 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/90 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}

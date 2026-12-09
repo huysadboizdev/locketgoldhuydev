@@ -94,13 +94,37 @@ def validate_csrf() -> bool:
     if not session_token:
         return False
     request_token = request.headers.get("X-CSRF-Token")
-    if not request_token and request.is_json and request.json:
-        request_token = request.json.get("csrf_token")
+    if not request_token and request.is_json:
+        body = request.get_json(silent=True)
+        if isinstance(body, dict):
+            request_token = body.get("csrf_token")
     if not request_token and request.form:
         request_token = request.form.get("csrf_token")
-    if not request_token:
+    if not isinstance(session_token, str) or not isinstance(request_token, str) or not request_token:
         return False
-    return hmac.compare_digest(str(session_token), str(request_token))
+    # Tokens generated above are ASCII hex. Reject other text (including lone
+    # surrogates) instead of raising in compare_digest or UTF-8 encoding.
+    if not session_token.isascii() or not request_token.isascii():
+        return False
+    return hmac.compare_digest(session_token, request_token)
+
+
+def _read_auth_body(*text_fields):
+    """Validate JSON shape before normalizing credentials or hashing passwords."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return None
+    if any(body.get(field) is not None and not isinstance(body[field], str) for field in text_fields):
+        return None
+    return body
+
+
+def _invalid_auth_body():
+    return add_no_store_headers(make_response(jsonify({
+        "success": False,
+        "error": "invalid_payload",
+        "msg": "Dữ liệu đăng nhập hoặc đăng ký không hợp lệ. Vui lòng kiểm tra lại.",
+    }), 400))
 
 
 
@@ -150,7 +174,9 @@ def register():
         }), 403)
         return add_no_store_headers(resp)
 
-    data = request.json or {}
+    data = _read_auth_body("email", "username", "display_name", "password")
+    if data is None:
+        return _invalid_auth_body()
     email = (data.get("email") or "").strip().lower()
     username = (data.get("username") or "").strip().lower()
     display_name = (data.get("display_name") or "").strip()
@@ -251,7 +277,9 @@ def login():
     """Authenticate user, create new token family, set refresh cookie, and return access token."""
     ip = get_client_ip()
 
-    data = request.json or {}
+    data = _read_auth_body("identifier", "password")
+    if data is None:
+        return _invalid_auth_body()
     identifier = (data.get("identifier") or "").strip().lower()
     password = data.get("password") or ""
     remember_me = bool(data.get("remember_me", False))
@@ -356,9 +384,9 @@ def google_auth():
         }), 403)
         return add_no_store_headers(resp)
 
-    data = request.get_json(silent=True) or {}
-    if not isinstance(data, dict):
-        data = {}
+    data = _read_auth_body("credential", "id_token")
+    if data is None:
+        return _invalid_auth_body()
     credential = (data.get("credential") or data.get("id_token") or "").strip()
     if not credential:
         resp = make_response(jsonify({

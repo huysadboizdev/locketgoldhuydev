@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { MANUAL_LOCKET_PRO_NAME, MANUAL_LOCKET_PRO_DESCRIPTION, isPlanAvailableForNewSale } from '../../utils/manualLocket';
+import { MANUAL_LOCKET_PRO_NAME, isPlanAvailableForNewSale } from '../../utils/manualLocket';
 import { SPOTIFY_DESCRIPTION, formatSpotifyDuration } from '../../utils/spotify';
 import { PlanItem } from '../../types/api';
 import {KeyProductCard, type KeyCatalogState} from './KeyProductCard';
+import {ProPlanCard} from '../../features/proCatalog/ProPlanCard';
 import {
   Apple,
   Smartphone,
@@ -109,11 +110,12 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
       {selectionBlocked && <p className="mb-3 text-xs text-amber-700 dark:text-amber-300">Vui lòng chờ hoặc kiểm tra lại đơn Locket Gold đang xử lý trước khi chọn gói khác.</p>}
       {showKeys && keyCatalog?.loading && <p className="py-3 text-sm text-zinc-500">Đang tải gói Locket Gold...</p>}
       {!salePlans.some(matchesFilter) && !(showKeys && (keyProducts.length || keyCatalog?.loading)) && <p className="py-6 text-sm text-zinc-500">Chưa có gói dịch vụ trong danh mục này.</p>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4 items-stretch">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${serviceFilter==='manual_locket_pro'?'pro-catalog-grid 2xl:grid-cols-3':'2xl:grid-cols-4'} gap-3 sm:gap-4 items-stretch`}>
         {showKeys && keyCatalog && keyProducts.map((product) => <KeyProductCard key={`key-${product.plan}`} product={product}
           busy={keyCatalog.busyPlan === product.plan} disabled={keyCatalog.disabled || !keyCatalog.enabled || !product.available || product.stock <= 0}
           onBuy={keyCatalog.onBuy} />)}
         {salePlans.filter(matchesFilter).map((plan) => {
+          if(plan.activation_provider==='manual_locket_pro') return <ProPlanCard key={plan.id} plan={plan} selected={selectedPlanId===plan.id} blocked={selectionBlocked} onOpen={handleOpenPlanDetails}/>;
           const isSelected = selectedPlanId === plan.id;
           const isOutOfStock = plan.inventory_status === 'out_of_stock';
           const isPopular = Boolean(plan.is_popular);
@@ -151,7 +153,6 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                 <div className="flex items-center justify-between gap-1.5 mb-3 min-h-[24px]">
                   {/* Platform Badge */}
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {plan.activation_provider === 'manual_locket_pro' && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">{MANUAL_LOCKET_PRO_NAME} · Admin xử lý</span>}
                     {plan.service_type === 'spotify' && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Spotify Premium</span>}
                     {plan.service_type !== 'spotify' && plan.supported_platforms === 'all' && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
@@ -207,7 +208,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                     </p>
                   ) : (
                     <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500 italic line-clamp-2 leading-relaxed min-h-[32px]">
-                      {plan.activation_provider === 'manual_locket_pro' ? MANUAL_LOCKET_PRO_DESCRIPTION : plan.service_type === 'spotify' ? SPOTIFY_DESCRIPTION : 'Gói Locket Gold chính hãng kèm bảo hành.'}
+                      {plan.service_type === 'spotify' ? SPOTIFY_DESCRIPTION : 'Gói Locket Gold chính hãng kèm bảo hành.'}
                     </p>
                   )}
                 </div>
@@ -241,7 +242,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
                         <span className="truncate">{feat}</span>
                       </div>
                     ))
-                  ) : plan.activation_provider === 'manual_locket_pro' ? null : (
+                  ) : (
                     <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
                       <Check className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                       <span>Đầy đủ đặc quyền Locket Gold VIP</span>

@@ -74,7 +74,7 @@ export const DashboardPage: React.FC = () => {
   // Sync tab with search params
   const handleTabChange = (tab: DashboardTab) => {
     setActiveTab(tab);
-    setSearchParams({ tab });
+    setSearchParams(tab === 'wizard' ? { tab, service: 'pro' } : { tab });
   };
 
   const handleLogout = async () => {
@@ -213,8 +213,8 @@ export const DashboardPage: React.FC = () => {
       <div className="gold-ambient pointer-events-none" aria-hidden="true" />
 
       {/* Top Navbar */}
-      <header className="sticky top-0 z-40 w-full border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-[1600px] 2xl:max-w-[1760px] items-center justify-between px-3 sm:px-5 lg:px-8">
+      <header className="dashboard-header sticky top-0 z-40 w-full border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md">
+        <div className="mx-auto flex min-h-14 sm:min-h-16 max-w-[1600px] 2xl:max-w-[1760px] flex-wrap items-center justify-between gap-y-2 px-3 py-1.5 sm:px-5 lg:px-8">
           {/* Brand */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Link
@@ -228,8 +228,8 @@ export const DashboardPage: React.FC = () => {
                 aria-hidden="true"
                 className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 object-contain drop-shadow-[0_5px_10px_rgba(244,114,182,0.25)]"
               />
-              <div className="flex flex-col">
-                <span className="text-[11px] sm:text-sm font-extrabold tracking-tight text-zinc-900 dark:text-white whitespace-nowrap">
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-[11px] sm:text-sm font-extrabold tracking-tight text-zinc-900 dark:text-white">
                   Locket Gold - Huy Dev
                 </span>
                 <span className="hidden sm:block text-[10px] text-zinc-500 dark:text-zinc-400">Dashboard</span>
@@ -239,7 +239,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           {/* Right Header Controls */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5 sm:gap-2.5">
             {/* Live Coin Balance Pill */}
             <button
               type="button"
@@ -474,8 +474,7 @@ export const DashboardPage: React.FC = () => {
               userCoinBalance={coinBalance}
               onRefreshWallet={loadBalance}
               onGoToTopup={handleGoToTopup}
-              serviceScope={searchParams.get('service') === 'pro' ? 'pro' : undefined}
-              includeLocketKeys
+              serviceScope="pro"
               onGoToOrders={() => handleTabChange('orders')}
               onOrderCreated={() => {
                 loadOrdersSummary();

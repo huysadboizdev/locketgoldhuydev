@@ -37,6 +37,46 @@ Trước mua, bảng kiểm tra lấy giá/thời hạn từ server và hiển t
 - Admin thấy lời nhắc cấp link và hướng dẫn khách trước khi xác nhận hoàn tất. Cơ chế thanh toán, giá gói và bàn giao thủ công giữ nguyên.
 - Xác minh local: toàn bộ 369 frontend tests đạt; 31 tests liên quan được chạy lại với kiểm tra màn hình sau mua; production build thành công (còn cảnh báo chunk >500 kB). Chromium/WebKit đạt 24 trường hợp iOS Pro trả tiền với sáng/tối, 320/390/812/1536px và kiểm tra thêm đơn chưa trả tiền. Không lỗi runtime/tràn ngang; có thể cuộn tới bước cuối và nút đóng. Dữ liệu kiểm thử giả, không mua/kích hoạt/tải cấu hình thật. Ảnh và báo cáo: `C:/Users/Admin/AppData/Local/Temp/pro-installation-UolBmk`.
 
+## Thẻ gói Pro dạng danh sách — 08/12/2026
+
+Thẻ Pro ở danh mục hiển thị toàn bộ quyền lợi, tách các app đi kèm thành khung quà tặng với icon SVG nội bộ cho Spotify, YouTube, SoundCloud và Wink. Dữ liệu vẫn là từng dòng quyền lợi admin nhập; không tự thêm ứng dụng, giá, mức giảm, quà hoặc thời hạn mới. Các dòng Tặng/miễn phí hiển thị FREE, tên app đơn thuần chỉ ghi Kèm theo. Nội dung phủ định/ghi chú riêng được giữ như quyền lợi thường. Dòng tiêu đề Quà tặng kèm theo không bị lặp hay tính vào số quyền lợi khi đã có nhóm app.
+
+Gói is_popular được nhấn nền xanh và nhãn Phổ biến nhất; gói khác giữ nền giấy, hỗ trợ nền tối. Trang trí mũ Noel chỉ hiện trong giao diện Christmas. Nút Nâng cấp ngay mở chi tiết gói đang có; khách vẫn phải chọn gói và xác nhận thanh toán như cũ. Chi tiết dùng chung danh sách app/quyền lợi; gói key API và các nguồn khác giữ thẻ hiện tại.
+
+Không sửa database hoặc cấu hình gói thật trong lần đổi giao diện. Muốn gói 1 năm được nhấn nền xanh, admin đánh dấu Nổi bật cho chính gói đó. Không tự đánh dấu dựa vào thời hạn hoặc vị trí thẻ.
+
+Xác minh: toàn bộ frontend 399 tests đạt; sau chỉnh số đếm quyền lợi, 40 tests liên quan đạt; TypeScript/Vite build cuối thành công. Chromium/WebKit đạt 24 trường hợp catalog/chi tiết, 320/390/768/812/1536px, sáng/tối/ngang, không tràn khung hoặc lỗi runtime; kiểm tra hàng giá không lệch do nhãn gói nổi bật. Báo cáo và ảnh cuối: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-ble84a`. Thay đổi này mới ở source/local, chưa push lên Git trong lượt làm giao diện.
+
+### Gia cố bố cục và khả năng đọc
+
+Lưới Pro dùng chiều rộng thực của vùng chứa thay vì ép hai cột theo viewport khi tablet còn sidebar. Chiều rộng tối thiểu thẻ là 18.75rem, giảm cột khi cần; chữ dùng rem, nhãn FREE tăng tương phản, header/giá/nút gói được căn đồng đều. Header Dashboard có thể xuống hàng khi chữ lớn để không đẩy nội dung ra ngang.
+
+Đã tái hiện trường hợp nội dung tên/mô tả dài và chữ 200% làm nút đóng chi tiết nằm ngoài màn hình. Tên và mô tả chuyển vào vùng cuộn; thanh đóng và footer chọn gói không co, có đệm riêng khi màn hình thấp. Kiểm tra cả vị trí và hit-test của nút, không chỉ kích thước hộp thoại.
+
+Tinh linh ở trang chọn Pro thu gọn thành nút icon 56px để ít che nội dung app. Nút giữ tên truy cập, thao tác mở/đóng hướng dẫn và luồng hướng dẫn cũ.
+
+Xác minh lần gia cố cuối: toàn bộ 399 frontend tests đạt, build cuối thành công; 24 trường hợp thường + 24 trường hợp mô tả dài/chữ 200% trên Chromium/WebKit đều đạt, không tràn ngang/lỗi runtime, nút đóng/chọn gói còn thao tác được và vùng cuộn đủ chỗ. Có kiểm tra kích thước nút tinh linh và mở/đóng hướng dẫn. Ảnh thường: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-m2CHup`; ảnh stress: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-wlcd4v`. Không thay giá, dữ liệu gói hoặc luồng thanh toán; thay đổi vẫn ở source/local.
+
+## Tách riêng danh mục Pro — 09/12/2026
+
+Mục sidebar/mobile **Locket Gold Pro 4 in 1**, nút **Kích hoạt mới** và đường dẫn cũ `/dashboard?tab=wizard` luôn mở wizard với phạm vi `pro`. Điều hướng mới dùng `/dashboard?tab=wizard&service=pro`. Chỉ hiện gói có `activation_provider=manual_locket_pro`; không còn bộ lọc Tất cả/Gold thường hoặc tải cửa hàng key trong mục Pro. Gold API vẫn bán trong mục **Locket Gold**, giá và đồng bộ giữ nguyên.
+
+Đã tái hiện 5 lỗi hồi quy trước sửa; sau sửa toàn bộ 403 frontend tests và build đạt. Chromium/WebKit kiểm tra chuyển Gold → Pro bằng menu desktop/mobile, mở trực tiếp URL cũ, fixture có cả gói thường và gói Pro; 24 trường hợp giao diện sáng/tối/ngang đạt, không lỗi runtime hoặc tràn ngang. Ảnh và kết quả: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-boRSST`. Không đổi database, giá hay luồng thanh toán. Thay đổi đang ở local, chưa push.
+
+## Thu gọn thẻ so sánh Pro — 09/12/2026
+
+Thẻ catalog giảm khoảng trống, kích thước icon/tiêu đề/giá và khoảng cách quyền lợi. Nhóm app chuyển thành lưới 2 cột khi chiều rộng thực của nội dung thẻ từ 20rem, trở lại 1 cột ở thẻ hẹp. Nhãn FREE không xuống dòng, cột icon/nhãn tăng theo cỡ chữ. Vẫn hiện toàn bộ nội dung admin và giữ nút tối thiểu 44px; không dùng chiều cao cố định, cắt nội dung hoặc thu nhỏ bằng transform. Chi tiết gói giữ bố cục đọc đầy đủ.
+
+Đã tái hiện chiều cao thẻ cũ khoảng 810px và nút ngoài khung desktop. Sau thu gọn, fixture tiêu chuẩn có đủ 5 quyền lợi + 4 app hiển thị trọn thẻ/nút ở 1536×960 và 1904×926. Nội dung dài, màn hình thấp hoặc chữ 200% vẫn cuộn tự nhiên. 24 tests liên quan và production build đạt; 32 trường hợp thường + 32 trường hợp stress trên Chromium/WebKit đạt, không tràn ngang/lỗi runtime hoặc mất nút popup. Ảnh thường: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-fYZ1Tb`; ảnh stress: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-VFu0xP`. Đây là đổi CSS thẻ local, chưa push, không sửa giá hoặc thanh toán.
+
+## Responsive và cảm ứng — 09/12/2026
+
+Mở rộng kiểm tra bằng `node scripts/pro_catalog_check.cjs --responsive` và thêm `--stress` cho chữ 200%/nội dung dài. Ma trận có 19 cấu hình kích thước 320–1904px, Chromium/WebKit, cảm ứng và DPR 2 cho điện thoại/tablet, sáng/tối, dọc/ngang; mỗi lượt gồm catalog và popup chi tiết.
+
+Kiểm tra đã tái hiện và sửa hai vấn đề: header sticky chiếm 285px ở điện thoại 320px/chữ 200% làm che thao tác chạm; popup 568×320/chữ 200% chỉ còn 24px vùng đọc. Header Dashboard cuộn theo trang khi rộng dưới 768px hoặc cao không quá 500px, giữ điều hướng dưới. Popup cao không quá 400px xếp hai nút footer cạnh nhau, nút đóng 44px, chừa lại vùng cuộn nội dung. Không ẩn quyền lợi hoặc thay đổi giá/thanh toán.
+
+Xác minh cuối: 403 frontend tests đạt, build thành công; 76 trường hợp responsive thường + 76 trường hợp stress đều đạt, không lỗi runtime/tràn ngang, thao tác chạm nâng cấp mở popup được, nút đóng/chọn gói có vùng bấm ít nhất 44px. Đây là kiểm tra trình duyệt mô phỏng, không phải thử trên máy vật lý. Báo cáo/ảnh thường: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-BZRwZU`; stress: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-I7Q3Ql`. Thay đổi ở local, chưa push.
+
 ## Module cũ (lưu trữ)
 
 Photobooth (`manual_locket`) và Spotify bán riêng không còn nhận gói/đơn/QR mới. Các mục này không xuất hiện như danh mục mua mới. Lịch sử vẫn giữ nhãn và snapshot cũ, admin vẫn xử lý/hoàn tiền các đơn đã mua. Không đổi tên hoặc provider của đơn cũ thành Pro.

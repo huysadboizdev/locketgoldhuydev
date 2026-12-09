@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Bottom navigation remains available while a tall header scrolls off small screens. */
+@media (max-width:767px), (max-height:500px) {
+  .dashboard-header { position:relative; top:auto; }
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
