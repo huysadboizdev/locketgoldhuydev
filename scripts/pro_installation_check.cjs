@@ -50,7 +50,10 @@ const order = {id:901,user_id:1,plan_name_snapshot:'Pro installation fixture',pr
           if(status==='awaiting_payment') {assert.equal(await guide.count(),0);continue;}
           await guide.waitFor();
           assert.equal(await guide.getByRole('listitem').count(),4);
-          await modal.getByText(/Admin.*cấp link tải\/cài đặt.*Zalo\/Facebook/).waitFor();
+          await guide.getByRole('status').getByText(status==='completed' ? 'Admin đã xác nhận gửi link DNS' : 'Admin sẽ gửi cho bạn một link DNS',{exact:true}).waitFor();
+          assert(await guide.getByText('Cài đặt → Đã tải hồ sơ → Cài đặt',{exact:true}).isVisible());
+          assert(await guide.getByText('Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận',{exact:true}).isVisible());
+          assert(await guide.getByText('Xóa Locket → App Store → Tải lại → Đăng nhập tài khoản cũ',{exact:true}).isVisible());
           const layout=await modal.evaluate(el=>{
             const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight,scroll:el.scrollWidth,client:el.clientWidth};
           });

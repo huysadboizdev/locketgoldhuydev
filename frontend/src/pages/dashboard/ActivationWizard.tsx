@@ -1801,11 +1801,11 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           </div>
 
           {/* Fulfillment-specific Guide */}
-          {completedFreeTrial && <p className="rounded-xl border border-emerald-500/30 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">Bạn đã nhận dùng thử miễn phí · 0đ. Lượt dùng thử duy nhất của tài khoản đã được sử dụng. Admin sẽ cấp link qua Zalo/Facebook bạn đã cung cấp.</p>}
+          {completedFreeTrial && <p className="rounded-xl border border-emerald-500/30 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">Bạn đã nhận dùng thử miễn phí · 0đ. Lượt dùng thử duy nhất của tài khoản đã được sử dụng. Admin sẽ gửi link DNS qua Zalo/Facebook bạn đã cung cấp.</p>}
           {fulfillmentMode === 'manual_contact' ? (
             /* MANUAL CONTACT VIEW */
             <div className="rounded-3xl border border-amber-200 dark:border-amber-900/60 bg-white dark:bg-zinc-900/60 p-6 space-y-4">
-              {isManualLocketPlan && <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">{queueStatus === 'completed' ? (selectedPlan?.activation_provider === 'manual_locket_pro' ? 'Admin đã xác nhận cấp link tải/cài đặt qua Zalo/Facebook bạn đã cung cấp. Vui lòng kiểm tra tin nhắn và làm theo hướng dẫn bên dưới.' : 'Admin đã xác nhận bàn giao. Vui lòng kiểm tra Zalo/Facebook của bạn.') : ['paid', 'processing'].includes(queueStatus) ? manualLocketWaitMessage(selectedPlan?.activation_provider) : 'Vui lòng xem chi tiết đơn hàng hoặc liên hệ hỗ trợ kèm mã đơn.'}</p>}
+              {isManualLocketPlan && <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">{queueStatus === 'completed' ? (selectedPlan?.activation_provider === 'manual_locket_pro' ? 'Admin đã xác nhận gửi link DNS qua Zalo/Facebook bạn đã cung cấp. Vui lòng kiểm tra tin nhắn và làm theo hướng dẫn bên dưới.' : 'Admin đã xác nhận bàn giao. Vui lòng kiểm tra Zalo/Facebook của bạn.') : ['paid', 'processing'].includes(queueStatus) ? manualLocketWaitMessage(selectedPlan?.activation_provider) : 'Vui lòng xem chi tiết đơn hàng hoặc liên hệ hỗ trợ kèm mã đơn.'}</p>}
               <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
                 <h4 className="text-sm sm:text-base font-bold">{isSpotifyPlan ? 'Đã tiếp nhận đơn Spotify Premium' : 'Thông tin liên hệ đã được ghi nhận'}</h4>
