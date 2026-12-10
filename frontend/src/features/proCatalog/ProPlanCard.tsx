@@ -3,6 +3,7 @@ import type {PlanItem} from '../../types/api';
 import {formatVND,formatCoin,formatDuration} from '../../pages/dashboard/PlanDetailsModal';
 import {useSeasonal} from '../seasonal/SeasonalProvider';
 import {ProBenefits} from './ProBenefits';
+import {isProTrial} from '../proTrial/useProTrial';
 export function ProPlanCard({plan,selected,blocked,onOpen}:{plan:PlanItem;selected:boolean;blocked:boolean;onOpen:(plan:PlanItem)=>void}) {
   const {season}=useSeasonal();const popular=!!plan.is_popular,outOfStock=plan.inventory_status==='out_of_stock';
   const title=plan.name.replace(/^locket\s+gold\s+pro\s*4\s*(?:in|trong)\s*1\s*[-·:]?\s*/i,'').trim()||plan.name;
@@ -18,6 +19,6 @@ export function ProPlanCard({plan,selected,blocked,onOpen}:{plan:PlanItem;select
     {plan.short_description&&<p className="pro-plan-description">{plan.short_description}</p>}
     <div className="pro-plan-platform">{plan.supported_platforms!=='android'&&<Apple size={14}/>} {plan.supported_platforms!=='ios'&&<Smartphone size={14}/>}<span>{plan.supported_platforms==='ios'?'Chỉ iOS':plan.supported_platforms==='android'?'Android':'iOS & Android'} · Admin xử lý</span></div>
     <ProBenefits features={Array.isArray(plan.features)?plan.features:[]}/>
-    <div className="pro-plan-bottom"><span className="pro-plan-cta">{outOfStock?'Xem thông tin gói':'Nâng cấp ngay'}<ArrowRight size={19}/></span><span className="pro-plan-footnote">Xem chi tiết và xác nhận trước thanh toán</span></div>
+    <div className="pro-plan-bottom"><span className="pro-plan-cta">{outOfStock?'Xem thông tin gói':isProTrial(plan)?'Dùng thử ngay':'Nâng cấp ngay'}<ArrowRight size={19}/></span><span className="pro-plan-footnote">Xem chi tiết và xác nhận trước thanh toán</span></div>
   </div>;
 }

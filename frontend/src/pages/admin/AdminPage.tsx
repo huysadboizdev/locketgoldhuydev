@@ -5,6 +5,7 @@ import type { AdminTab } from '../../components/admin/AdminSidebar';
 import { AdminOverview } from './AdminOverview';
 import { AdminUsers } from './AdminUsers';
 import { AdminOrders } from './AdminOrders';
+import {AdminFrameRequests} from './AdminFrameRequests';
 import { AdminPayments } from './AdminPayments';
 import { AdminPlans } from './AdminPlans';
 import { AdminCoupons } from './AdminCoupons';
@@ -24,6 +25,7 @@ export const AdminPage: React.FC = () => {
     'overview',
     'users',
     'orders',
+    'frame-requests',
     'payments',
     'plans',
     'netflix',
@@ -42,6 +44,7 @@ export const AdminPage: React.FC = () => {
 
   // Tab metadata
   const tabMeta: Record<AdminTab, { title: string; subtitle: string }> = {
+    'frame-requests': {title:'Yêu cầu đổi khung Locket',subtitle:'Xem khung khách chọn, xử lý thủ công và theo dõi thông báo Telegram'},
     overview: {
       title: 'Bảng Điều Khiển Tổng Quan',
       subtitle: 'Theo dõi doanh thu thực, người dùng và hoạt động thời gian thực',
@@ -141,6 +144,7 @@ export const AdminPage: React.FC = () => {
       {activeTab === 'overview' && <AdminOverview onNavigateTab={handleSelectTab} />}
       {activeTab === 'users' && <AdminUsers />}
       {activeTab === 'orders' && <AdminOrders />}
+      {activeTab === 'frame-requests' && <AdminFrameRequests key={searchParams.get('request_id') || 'all'}/>}
       {activeTab === 'payments' && <AdminPayments />}
       {activeTab === 'plans' && <AdminPlans />}
       {activeTab === 'netflix' && <AdminNetflix onGoToTransactions={() => setSearchParams({tab: 'payments'})} />}

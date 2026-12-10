@@ -159,6 +159,8 @@ export interface AdminActivationOrder {
   price_vnd_snapshot: number;
   price_coin_snapshot: number;
   payment_method: 'coin' | 'qr';
+  is_pro_trial?: number | boolean;
+  is_free_trial?: number | boolean;
   payment_order_id?: number;
   payment_status?: string;
   payment_code?: string;
@@ -206,6 +208,7 @@ export interface AdminOrdersListResponse {
   limit: number;
   pages: number;
   manual_pending_count?: number;
+  trial_today?: {day: string; free_remaining: number; daily_limit: number; resets_at: number};
 }
 
 export interface AdminPaymentsListResponse {

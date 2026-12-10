@@ -5,6 +5,8 @@ import { PlanItem } from '../../types/api';
 import { ModalPortal } from '../../components/common/ModalPortal';
 import {ProBenefits} from '../../features/proCatalog/ProBenefits';
 import {splitProBenefits} from '../../features/proCatalog/benefits';
+import {isProTrial, useProTrial} from '../../features/proTrial/useProTrial';
+import {ProTrialNotice} from '../../features/proTrial/ProTrialNotice';
 import './planDetails.css';
 import {
   Apple,
@@ -53,6 +55,9 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
 }) => {
   const primaryButtonRef = useRef<HTMLButtonElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const trial = useProTrial(isOpen && isProTrial(plan), plan?.id);
+  const trialBlocked = isProTrial(plan) && (!trial.status || !trial.status.eligible);
+  const freeTrial = isProTrial(plan) && !!trial.status?.eligible && trial.status.free_remaining > 0;
 
   const isOutOfStock = plan?.inventory_status === 'out_of_stock';
   const isPopular = Boolean(plan?.is_popular);
@@ -62,7 +67,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
   }
 
   const handleSelect = () => {
-    if (isOutOfStock || isProcessing || selectionDisabled) return;
+    if (isOutOfStock || isProcessing || selectionDisabled || trialBlocked) return;
     setIsProcessing(true);
     try {
       onSelect(plan);
@@ -152,6 +157,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
 
         {/* Modal Body - Scrollable */}
         <div className="plan-details-body min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
+          {isProTrial(plan) && <ProTrialNotice state={trial} />}
           <div>
             <h2
               id="plan-details-title"
@@ -168,7 +174,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </p>
             )}
           </div>
-          {plan.activation_provider === 'manual_locket_pro' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{MANUAL_LOCKET_PRO_WAIT_MESSAGE}</p>}
+          {plan.activation_provider === 'manual_locket_pro' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{freeTrial ? 'Sau khi bạn xác nhận nhận miễn phí, Admin sẽ cấp link tải/cài đặt qua Zalo/Facebook bạn cung cấp.' : MANUAL_LOCKET_PRO_WAIT_MESSAGE}</p>}
           {/* Price & Term Highlight Card */}
           <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] dark:bg-amber-500/[0.07] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -177,7 +183,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </span>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400 tracking-tight">
-                  {formatVND(plan.price_vnd)}
+                  {formatVND(freeTrial ? 0 : plan.price_vnd)}
                 </span>
               </div>
             </div>
@@ -189,7 +195,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               <div className="flex items-center sm:justify-end gap-2 mt-0.5">
                 <span className="inline-flex items-center gap-1 font-bold text-sm sm:text-base text-zinc-800 dark:text-zinc-200">
                   <Coins className="h-4 w-4 text-amber-500" />
-                  <span>{formatCoin(plan.price_coin)}</span>
+                  <span>{formatCoin(freeTrial ? 0 : plan.price_coin)}</span>
                 </span>
                 <span className="text-zinc-400">·</span>
                 <span className="inline-flex items-center gap-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 font-medium">
@@ -246,7 +252,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
             ref={primaryButtonRef}
             data-autofocus={!isOutOfStock ? 'true' : undefined}
             type="button"
-            disabled={isOutOfStock || isProcessing || selectionDisabled}
+            disabled={isOutOfStock || isProcessing || selectionDisabled || trialBlocked}
             onClick={handleSelect}
             className={`w-full sm:w-auto px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none ${
               isOutOfStock

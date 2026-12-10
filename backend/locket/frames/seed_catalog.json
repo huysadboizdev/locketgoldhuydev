@@ -1,0 +1,482 @@
+{
+  "source": "https://heylocket.xyz/tuy-chinh?tab=frames",
+  "frames": [
+    {
+      "source_key": "frame_killua_zoldyck",
+      "name": "Killua Zoldyck Anime",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_killua_zoldyck.png",
+      "sort_order": 0,
+      "sha256": "8cb39e6aa6a3f9fba313a9bfd0f868b87c57ec46e6d71d62f34f62fc67c93242",
+      "bytes": 199059
+    },
+    {
+      "source_key": "frame_cute_teddy_bear",
+      "name": "Gấu Teddy Dễ Thương",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_cute_teddy_bear.png",
+      "sort_order": 1,
+      "sha256": "25afc8232ffee0994e2cd1cc7b5dda6bb6e926eeee754102444a4197d484a329",
+      "bytes": 153364
+    },
+    {
+      "source_key": "frame_shin_chan_chocobi",
+      "name": "Shin Bút Chì Chocobi",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_shin_chan_chocobi.png",
+      "sort_order": 2,
+      "sha256": "16eaf3d9beba460fb7616715c0527fed812830030fdf3008ae1fcfd3d944b69e",
+      "bytes": 177268
+    },
+    {
+      "source_key": "frame_sweet_bunny_rabbit",
+      "name": "Thỏ Trắng Ngọt Ngào",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_sweet_bunny_rabbit.png",
+      "sort_order": 3,
+      "sha256": "87c278b982a576f3a939b2e2457d6d03b9c84ca280de0bfa1ec5518e98dc4c03",
+      "bytes": 126552
+    },
+    {
+      "source_key": "frame_easter_egg_sweets",
+      "name": "Trứng Phục Sinh & Kẹo Ngọt",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_easter_egg_sweets.png",
+      "sort_order": 4,
+      "sha256": "e885fe2093540909630cc91fde953a4ccf14fa3818164a533dca55993b6b7347",
+      "bytes": 170257
+    },
+    {
+      "source_key": "frame_love_yourself",
+      "name": "Hãy Yêu Bản Thân",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_love_yourself.png",
+      "sort_order": 5,
+      "sha256": "fc69f5df5900b8fec2b3c8058d55f7ebb3c12a4f2a66eaa51553bb32bf609325",
+      "bytes": 158559
+    },
+    {
+      "source_key": "frame_galaxy_night_sky",
+      "name": "Dải Ngân Hà Đêm",
+      "category": "Sang Trọng",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_galaxy_night_sky.png",
+      "sort_order": 6,
+      "sha256": "0d82d2eaf346ec8e2f849ca4c67c34ec84c7a656568f554c68c6e44e12bb04cb",
+      "bytes": 93407
+    },
+    {
+      "source_key": "frame_conan_detective",
+      "name": "Thám Tử Conan",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_conan_detective.png",
+      "sort_order": 7,
+      "sha256": "b3d0e1f8595c3d51a6aa6aa4e681c8901f8483d7975fbd0380c5dd6bcb452a23",
+      "bytes": 226840
+    },
+    {
+      "source_key": "frame_celebration_balloons",
+      "name": "Bóng Bay Lễ Hội",
+      "category": "Lễ Hội",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_celebration_balloons.png",
+      "sort_order": 8,
+      "sha256": "a4534e736ea861f9be8cfd220424acc30b42480691d25318f6e984896404b736",
+      "bytes": 156668
+    },
+    {
+      "source_key": "frame_twilight_stars",
+      "name": "Sao Chạng Vạng",
+      "category": "Sang Trọng",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_twilight_stars.png",
+      "sort_order": 9,
+      "sha256": "8ba38455c0ddd6499147ed6d178e0f79bc0fc145a329762628778a6dbd9a860a",
+      "bytes": 114496
+    },
+    {
+      "source_key": "frame_lotso_bear",
+      "name": "Gấu Dâu Lotso",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_lotso_bear.png",
+      "sort_order": 10,
+      "sha256": "f62deddefbaa7d5a0c4ab880f2f8966254a7c7cf6f9fb540bed04d893fbfeed2",
+      "bytes": 123329
+    },
+    {
+      "source_key": "frame_inferno_flame",
+      "name": "Ngọn Lửa Inferno",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_inferno_flame.png",
+      "sort_order": 11,
+      "sha256": "aa1d7a82bb043ee2529749ada87b4a462f36ca9076469b6e1bacb7c3cc949797",
+      "bytes": 150951
+    },
+    {
+      "source_key": "frame_pink_polka_dots",
+      "name": "Nơ Hồng Chấm Bi",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_pink_polka_dots.png",
+      "sort_order": 12,
+      "sha256": "f63548dd7157fce9301d9ccb745a489a8ca9abeb793a3adbfcb421c720db9f05",
+      "bytes": 139490
+    },
+    {
+      "source_key": "frame_pastel_kitten",
+      "name": "Mèo Con Pastel",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_pastel_kitten.png",
+      "sort_order": 13,
+      "sha256": "0a97ba7b1fb21fc278f694a2a90776995f40a5329c5446634e659fb4356ec91a",
+      "bytes": 170818
+    },
+    {
+      "source_key": "frame_cr7_ronaldo",
+      "name": "Cristiano Ronaldo CR7",
+      "category": "Sang Trọng",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_cr7_ronaldo.png",
+      "sort_order": 14,
+      "sha256": "8383b2c0bac25f1408d1b24b8205f1d4f56746de921297da2203748485fbd848",
+      "bytes": 175690
+    },
+    {
+      "source_key": "frame_manga_lightning_power",
+      "name": "Bá Khí Sấm Sét",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_manga_lightning_power.png",
+      "sort_order": 15,
+      "sha256": "4e05226e76df8fd879611f2552931e30c162f8e879072abedcf41deb2969aae4",
+      "bytes": 214683
+    },
+    {
+      "source_key": "frame_sao_kirito_asuna_pastel",
+      "name": "SAO Kirito & Asuna Pastel",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_sao_kirito_asuna_pastel.png",
+      "sort_order": 16,
+      "sha256": "a67828a8914c2cc3396d3300ef3834d5331a30d43b532e94ffc2258c29f0a6f0",
+      "bytes": 103744
+    },
+    {
+      "source_key": "frame_pompompurin_golden",
+      "name": "Pompompurin Vàng Dễ Thương",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_pompompurin_golden.png",
+      "sort_order": 17,
+      "sha256": "0d9d845942a71e5489671e1294580ee0feb8415e5716af1f05f4f1d437fa5612",
+      "bytes": 102784
+    },
+    {
+      "source_key": "frame_chiikawa_white_friends",
+      "name": "Chiikawa & Những Người Bạn",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_chiikawa_white_friends.png",
+      "sort_order": 18,
+      "sha256": "f1086bb7dd970f7e9ef9de295046fa3bd12a5248c22499ba47fb6d49007e2869",
+      "bytes": 103661
+    },
+    {
+      "source_key": "frame_halloween_pumpkin_night",
+      "name": "Halloween Bí Ngô Dạ Tiệc",
+      "category": "Lễ Hội",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_halloween_pumpkin_night.png",
+      "sort_order": 19,
+      "sha256": "20c59df618562792d0ce7d5f550f92ba3a4e08f6eca580ccbac78a031c979a2f",
+      "bytes": 100663
+    },
+    {
+      "source_key": "frame_kuromi_purple_star",
+      "name": "Kuromi Tím Cá Tính",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_kuromi_purple_star.png",
+      "sort_order": 20,
+      "sha256": "98d3c840b9cc79e0dc151af21f225ba294d95552d47894d59b6932643340b356",
+      "bytes": 100733
+    },
+    {
+      "source_key": "frame_keroppi_green_lily",
+      "name": "Keroppi Ếch Xanh Vui Nhộn",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_keroppi_green_lily.png",
+      "sort_order": 21,
+      "sha256": "72caa64d81482222e764726e3e7672f0603c2526e6ba7359e1db83166e8958e7",
+      "bytes": 111760
+    },
+    {
+      "source_key": "frame_pochacco_blue_sky",
+      "name": "Pochacco Chó Đốm Xanh",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_pochacco_blue_sky.png",
+      "sort_order": 22,
+      "sha256": "704d179c280dfdb4c961fa46e3a2bc53c171ef76f080c69f7977eae1260438d9",
+      "bytes": 110290
+    },
+    {
+      "source_key": "frame_hachiware_blue_cat",
+      "name": "Hachiware Xanh Lam Chiikawa",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_hachiware_blue_cat.png",
+      "sort_order": 23,
+      "sha256": "d1870082aa1d112c8d6217f932809ecd773b321fd01d0a0cfe89578b04bf8aab",
+      "bytes": 118723
+    },
+    {
+      "source_key": "frame_conan_kaito_kid_night",
+      "name": "Conan & Kaito Kid",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_conan_kaito_kid_night.png",
+      "sort_order": 24,
+      "sha256": "91f061c56c60919989d02b0f7e6d2480849a26b299f3577d1e2d93f02e72889e",
+      "bytes": 81925
+    },
+    {
+      "source_key": "frame_doraemon_nobita_friends",
+      "name": "Doraemon & Đội Bạn Tuổi Thơ",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_doraemon_nobita_friends.png",
+      "sort_order": 25,
+      "sha256": "734f04d0c46afe4058d15f8218d3a9fc414abd11292e4c62d17885e8d22d228f",
+      "bytes": 83278
+    },
+    {
+      "source_key": "frame_kuromi_halloween_witch",
+      "name": "Kuromi Phù Thủy Halloween",
+      "category": "Lễ Hội",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_kuromi_halloween_witch.png",
+      "sort_order": 26,
+      "sha256": "e89fb7713c1fae87706c8be459ade83cf240e061ba7aa4993852df5c25e4fa15",
+      "bytes": 121166
+    },
+    {
+      "source_key": "frame_shin_chan_expressions",
+      "name": "Shin Biểu Cảm Vui Nhộn",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_shin_chan_expressions.png",
+      "sort_order": 27,
+      "sha256": "5ea2973f36f728c653a0e73dfdf2f8d7f05cd5d72e4ffff43b837e454d9a477d",
+      "bytes": 55049
+    },
+    {
+      "source_key": "frame_keroppi_lotus_pond",
+      "name": "Keroppi Vườn Sen Xanh",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_keroppi_lotus_pond.png",
+      "sort_order": 28,
+      "sha256": "97b4861b4d77b9645a5475cf749297691ab40368ba8d70bb51ae3b019d62527d",
+      "bytes": 71911
+    },
+    {
+      "source_key": "frame_demon_slayer_tanjiro_nezuko",
+      "name": "Kimetsu Tanjiro & Nezuko",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_demon_slayer_tanjiro_nezuko.png",
+      "sort_order": 29,
+      "sha256": "12667fee7e71af90de8b85b03781e6c42d3a573a6b770ddd7e1d1922eb8649e0",
+      "bytes": 50198
+    },
+    {
+      "source_key": "frame_cinnamoroll_pastel_clouds",
+      "name": "Cinnamoroll Mây Trời Pastel",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_cinnamoroll_pastel_clouds.png",
+      "sort_order": 30,
+      "sha256": "5f296f0348c59b32ccc9d78f11ce6ae6ac042b5e778cd18481cd71d73a7dca4d",
+      "bytes": 149698
+    },
+    {
+      "source_key": "frame_gojo_satoru_limitless",
+      "name": "Gojo Satoru Vô Hạ Hạn",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_gojo_satoru_limitless.png",
+      "sort_order": 31,
+      "sha256": "4b7c81958300ab81ddc576e8b5cfedd2449e65aeddc66e434772196358578f90",
+      "bytes": 104962
+    },
+    {
+      "source_key": "frame_usagi_chiikawa_yaha",
+      "name": "Thỏ Vàng Usagi Chiikawa",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_usagi_chiikawa_yaha.png",
+      "sort_order": 32,
+      "sha256": "65201953713bf5d6cf6f383ea23e15d3b7ddca00b23b815ce401b890c2c23bd1",
+      "bytes": 119453
+    },
+    {
+      "source_key": "frame_sao_kirito_asuna_duel",
+      "name": "SAO Song Kiếm Hợp Bích",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_sao_kirito_asuna_duel.png",
+      "sort_order": 33,
+      "sha256": "a1e0a9c8a5c8761ecfad97bafe0fd1861b7296ce764e30308d3bdc73c00689de",
+      "bytes": 103864
+    },
+    {
+      "source_key": "frame_zenitsu_thunder_clap",
+      "name": "Zenitsu Hơi Thở Của Sấm",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_zenitsu_thunder_clap.png",
+      "sort_order": 34,
+      "sha256": "5c345d6cb78b6581578ee538fe38a5cf47eae1d47f56dced3142067f2838d810",
+      "bytes": 122013
+    },
+    {
+      "source_key": "frame_one_piece_luffy_gear5",
+      "name": "Luffy Gear 5 One Piece",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_one_piece_luffy_gear5.png",
+      "sort_order": 35,
+      "sha256": "4abcccb8e82cd68a805fc19818aeb6b84f307e4ff0e6c7d2abf3d9f509faefe0",
+      "bytes": 210755
+    },
+    {
+      "source_key": "frame_pororo_penguin_friends",
+      "name": "Pororo & Những Người Bạn",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_pororo_penguin_friends.png",
+      "sort_order": 36,
+      "sha256": "3ba6da2cf38fd6d79a09a6608afbcc29353bed2a8146a2946927e4b46346c105",
+      "bytes": 145514
+    },
+    {
+      "source_key": "frame_sanrio_all_stars_wreath",
+      "name": "Sanrio All Stars Hội Ngộ",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_sanrio_all_stars_wreath.png",
+      "sort_order": 37,
+      "sha256": "0ace44d464b4a29177677a8da77a8d04ce9cfebd0d6dd65b0c14ac29ad58a368",
+      "bytes": 119568
+    },
+    {
+      "source_key": "frame_doraemon_golden_bell",
+      "name": "Doraemon Chuông Vàng",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_doraemon_golden_bell.png",
+      "sort_order": 38,
+      "sha256": "7155c8497fa54a7d29aba29753bc86c466da1efc545e8159e8d1b3f378839411",
+      "bytes": 130874
+    },
+    {
+      "source_key": "frame_kitty_kuromi_strawberry_pink",
+      "name": "Kitty & Kuromi Dâu Hồng",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_kitty_kuromi_strawberry_pink.png",
+      "sort_order": 39,
+      "sha256": "d1ec21d0b3074c4c033ee449f78ae370c6066f1eb18d36715f5e7b6483003576",
+      "bytes": 141215
+    },
+    {
+      "source_key": "frame_cinnamoroll_blue_ribbon",
+      "name": "Cinnamoroll Nơ Xanh Biển",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_cinnamoroll_blue_ribbon.png",
+      "sort_order": 40,
+      "sha256": "043f4fb306657cc60ff415eeeae90fb88ff70a1ead8c70ae7ea9fb3c8564a6d6",
+      "bytes": 146009
+    },
+    {
+      "source_key": "frame_pompompurin_joyful_yellow",
+      "name": "Pompompurin Vàng Tươi",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_pompompurin_joyful_yellow.png",
+      "sort_order": 41,
+      "sha256": "4e80aba0796cef5c5c9800616ec23d9456bfce94be9c8dfbd08eba9c8d8fdbde",
+      "bytes": 160736
+    },
+    {
+      "source_key": "frame_smurfs_mushroom_village",
+      "name": "Xì Trum Làng Nấm Đỏ",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_smurfs_mushroom_village.png",
+      "sort_order": 42,
+      "sha256": "ef253d2ed4e91c6f0df4a7304567925cfdc25dc7b967006c837dae75152712a8",
+      "bytes": 139061
+    },
+    {
+      "source_key": "frame_merry_christmas_santa_bells",
+      "name": "Giáng Sinh Noel Ấm Áp",
+      "category": "Lễ Hội",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_merry_christmas_santa_bells.png",
+      "sort_order": 43,
+      "sha256": "08fc1b729051d5aee53e5d3297ccda4becf228df1895c8132d3fe5502c1890d6",
+      "bytes": 180200
+    },
+    {
+      "source_key": "frame_vietnam_women_day_2010",
+      "name": "Mừng Phụ Nữ VN 20/10",
+      "category": "Lễ Hội",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_vietnam_women_day_2010.png",
+      "sort_order": 44,
+      "sha256": "38efbb691fb9e36b9379f89a8b23f233270b05a2903387b92aee1fc7ded56e93",
+      "bytes": 180511
+    },
+    {
+      "source_key": "frame_chiikawa_starlight_party",
+      "name": "Chiikawa Dạ Tiệc Ánh Sao",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_chiikawa_starlight_party.png",
+      "sort_order": 45,
+      "sha256": "40da495e723997f0abbf5e3d3da9bc0dbad6ff4b63bbc70aa165f17cf81eab03",
+      "bytes": 134851
+    },
+    {
+      "source_key": "frame_usagi_carrot_crown",
+      "name": "Usagi Hoàng Gia Cà Rốt",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_usagi_carrot_crown.png",
+      "sort_order": 46,
+      "sha256": "cda32f1cb906efd4122ce6ed80ac44e5aef8ce017fce5eb9ad6507e15d8efc4f",
+      "bytes": 156213
+    },
+    {
+      "source_key": "frame_shin_chan_sunny_yellow",
+      "name": "Shin Cậu Bé Bút Chì Nắng Vàng",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_shin_chan_sunny_yellow.png",
+      "sort_order": 47,
+      "sha256": "855ae1ea995db95d1039ee0ea2cf75a22beb4e5486c710246098f7c6657c595c",
+      "bytes": 127919
+    },
+    {
+      "source_key": "frame_sanrio_pastel_candy_ribbon",
+      "name": "Sanrio Dải Lụa Kẹo Ngọt",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_sanrio_pastel_candy_ribbon.png",
+      "sort_order": 48,
+      "sha256": "7a5e882230a67cc1ae4e95d41e8ced9c8ba1efb0dfd27191429661c69cf612c5",
+      "bytes": 127731
+    },
+    {
+      "source_key": "frame_bear_bunny_boba_good_day",
+      "name": "Gấu & Thỏ Trà Sữa Trân Châu",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_bear_bunny_boba_good_day.png",
+      "sort_order": 49,
+      "sha256": "bb4244c5bc1d5c10bd4f6b7587610c10be9c86f90c4be970ef1fd753d0d34dcd",
+      "bytes": 147346
+    },
+    {
+      "source_key": "frame_one_piece_straw_hat_crew",
+      "name": "Băng Hải Tặc Mũ Rơm One Piece",
+      "category": "Cyber / Game",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_one_piece_straw_hat_crew.png",
+      "sort_order": 50,
+      "sha256": "7b35f9abfab71b7eda95999e316e91c238cb51488fd58e963d1cdebbcc9b881b",
+      "bytes": 165281
+    },
+    {
+      "source_key": "frame_winter_bear_puppy_snow",
+      "name": "Gấu Bắc Cực & Chó Tuyết",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_winter_bear_puppy_snow.png",
+      "sort_order": 51,
+      "sha256": "7171ffcec1b1932077e672c81d800720fa94660c6dae5a2558d31fb85cf64989",
+      "bytes": 154501
+    },
+    {
+      "source_key": "frame_grizzy_and_the_lemmings",
+      "name": "Grizzy & Bầy Chuột Lemmings",
+      "category": "Dễ Thương",
+      "source_url": "https://heylocket.xyz/uploads/frames/frame_grizzy_and_the_lemmings.png",
+      "sort_order": 52,
+      "sha256": "fe83403f431499502c04780726fc9d3ba87eb1dfda363d6ffca00d0003280d17",
+      "bytes": 165655
+    }
+  ]
+}

@@ -41,6 +41,8 @@ import {useCheckoutReview} from '../../features/checkoutReview/useCheckoutReview
 import {useSeasonalCheckoutLock} from '../../features/seasonal/SeasonalProvider';
 import {ProRecipientForm} from '../../features/proRecipient/ProRecipientForm';
 import {PurchaseReviewDialog} from '../../features/checkoutReview/PurchaseReviewDialog';
+import {isProTrial, useProTrial} from '../../features/proTrial/useProTrial';
+import {ProTrialNotice} from '../../features/proTrial/ProTrialNotice';
 import type {PurchaseDraft, PurchaseExecution} from '../../features/checkoutReview/types';
 import {useGuideAnchor, useGuideProgress} from '../../features/purchaseGuide/PurchaseGuideProvider';
 import { usePaymentPolling } from '../../hooks/usePaymentPolling';
@@ -193,6 +195,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
   // Completed activation state
   const [activationOrderId, setActivationOrderId] = useState<number | null>(null);
+  const [completedFreeTrial, setCompletedFreeTrial] = useState(false);
   const [queueClientId, setQueueClientId] = useState<string | null>(null);
   const [queueStatus, setQueueStatus] = useState<string>('waiting');
   const [queuePosition, setQueuePosition] = useState<number>(0);
@@ -212,6 +215,10 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const isLunakeyPlan = selectedPlan?.activation_provider === 'lunakey';
   const isManualLocketPlan = isManualLocketProvider(selectedPlan?.activation_provider);
   const isManualProPlan = selectedPlan?.activation_provider === 'manual_locket_pro';
+  const isTrialPlan = isProTrial(selectedPlan);
+  const trial = useProTrial(isTrialPlan, `${currentUserId}:${selectedPlan?.id}:${currentStep}`);
+  const freeTrial = isTrialPlan && !!trial.status?.eligible && trial.status.free_remaining > 0;
+  const showPaidPayment = !isTrialPlan || !!qrOrder || (!!trial.status?.eligible && trial.status.free_remaining === 0);
   const isSpotifyPlan = selectedPlan?.service_type === 'spotify';
 
   // Platform DNS config & download tickets
@@ -313,6 +320,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
   // Step 1: Select plan
   const handleSelectPlan = (plan: PlanItem) => {
+    setCompletedFreeTrial(false);
     couponSeqRef.current += 1;
     setIsValidatingCoupon(false);
     lookupSeqRef.current += 1;
@@ -592,7 +600,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   };
 
   useEffect(()=>{
-    if(!currentUserId || currentStep!=='payment' || !selectedPlan || selectedPlan.activation_provider!=='manual_locket_pro'
+    if(!currentUserId || currentStep!=='payment' || !selectedPlan || isTrialPlan || selectedPlan.activation_provider!=='manual_locket_pro'
       || appliedCoupon || couponInput.trim() || isValidatingCoupon || qrOrder || pendingPurchase || checkoutReview.open || isProcessingPayment) return;
     const offer=readPendingOffer(currentUserId);
     if(!offer || !offer.planIds.includes(selectedPlan.id)) return;
@@ -623,11 +631,12 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       if (draft.method === 'coin') {
         const res = await purchasePlanWithCoin(data);
         if (!res?.success) throw new Error(res?.msg || 'Thanh toán bằng Coin thất bại.');
+        setCompletedFreeTrial(!!res.order?.is_free_trial);
         const toastKey = `coin-order-${res.activation_order_id}`;
         if (!notifiedPurchasesRef.current.has(toastKey)) {
           notifiedPurchasesRef.current.add(toastKey);
           toast.success(
-            'Mua gói thành công',
+            res.order?.is_free_trial ? 'Đã nhận lượt dùng thử miễn phí' : 'Mua gói thành công',
             `Đơn hàng đã được tiếp nhận và đang chuyển sang bước xử lý.`,
             { duration: 6_000, dedupeKey: toastKey }
           );
@@ -886,6 +895,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   };
 
   const handleReset = () => {
+    setCompletedFreeTrial(false);
     couponSeqRef.current += 1;
     setIsValidatingCoupon(false);
     lookupSeqRef.current += 1;
@@ -1387,8 +1397,16 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             </p>
           </div>
 
+          {isTrialPlan && <ProTrialNotice state={trial} />}
+          {freeTrial && !qrOrder && <div ref={paymentMethodAnchor} className="space-y-3">
+            <p className="text-sm font-semibold">Tổng thanh toán: 0đ. Không cần nạp Coin hoặc chuyển khoản.</p>
+            <button type="button" ref={paymentReviewAnchor} disabled={isProcessingPayment || !!pendingPurchase}
+              onClick={() => {setGuidePaymentChosen(true); requestPayment('coin');}}
+              className="gold-primary min-h-11 w-full rounded-2xl px-4 py-3 text-sm font-bold disabled:opacity-50">Nhận dùng thử miễn phí</button>
+          </div>}
+
           {/* Coupon Code Section */}
-          <div data-guide-back className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 space-y-3">
+          {!isTrialPlan && <div data-guide-back className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                 <Ticket className="h-4 w-4 text-amber-500" />
@@ -1482,10 +1500,10 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                 {appliedCoupon.message}
               </p>
             )}
-          </div>
+          </div>}
 
           {/* Payment Method Selector */}
-          <div ref={paymentMethodAnchor} data-guide-back className="grid grid-cols-2 gap-3">
+          {showPaidPayment && <div ref={paymentMethodAnchor} data-guide-back className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={async () => {
@@ -1532,7 +1550,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
                 <div className="text-[11px] text-zinc-500">Ngân hàng, MoMo</div>
               </div>
             </button>
-          </div>
+          </div>}
 
           {/* Error Notice */}
           {paymentError && (
@@ -1543,7 +1561,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           )}
 
           {/* Coin Payment View */}
-          {paymentMethod === 'coin' && (
+          {showPaidPayment && paymentMethod === 'coin' && (
             <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
                 <span className="text-xs text-zinc-500">Giá gốc:</span>
@@ -1620,7 +1638,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           )}
 
           {/* QR Payment View */}
-          {paymentMethod === 'qr' && (
+          {showPaidPayment && paymentMethod === 'qr' && (
             <div className="rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
                 <span className="text-xs text-zinc-500">Giá gói:</span>
@@ -1782,6 +1800,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           </div>
 
           {/* Fulfillment-specific Guide */}
+          {completedFreeTrial && <p className="rounded-xl border border-emerald-500/30 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">Bạn đã nhận dùng thử miễn phí · 0đ. Lượt dùng thử duy nhất của tài khoản đã được sử dụng. Admin sẽ cấp link qua Zalo/Facebook bạn đã cung cấp.</p>}
           {fulfillmentMode === 'manual_contact' ? (
             /* MANUAL CONTACT VIEW */
             <div className="rounded-3xl border border-amber-200 dark:border-amber-900/60 bg-white dark:bg-zinc-900/60 p-6 space-y-4">

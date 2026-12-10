@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ExternalLink,
   X,
+  Image,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -22,6 +23,7 @@ export type AdminTab =
   | 'overview'
   | 'users'
   | 'orders'
+  | 'frame-requests'
   | 'payments'
   | 'plans'
   | 'netflix'
@@ -63,6 +65,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Đơn Locket thủ công',
       icon: PackageCheck,
     },
+    {id:'frame-requests' as AdminTab,label:'Yêu cầu đổi khung',icon:Image},
     {
       id: 'payments' as AdminTab,
       label: 'Giao dịch',

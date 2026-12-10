@@ -578,6 +578,9 @@ def orders_list():
                 item["provider_job_error"] = job.get("last_error_msg")
     envelope = make_list_envelope(res["items"], res["total"], limit, offset, legacy_key="orders")
     envelope["manual_pending_count"] = db.get_manual_pending_orders_count()
+    from . import pro_trial
+    trial_status = pro_trial.status(db.get_conn(), g.current_user['id'])
+    envelope['trial_today'] = {k:trial_status[k] for k in ('day','free_remaining','daily_limit','resets_at')}
     return jsonify(envelope)
 
 

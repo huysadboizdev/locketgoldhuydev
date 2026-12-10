@@ -15,6 +15,7 @@ export type PurchaseDraft = {
 };
 
 export interface PurchaseReview {
+  trial?: {is_free: boolean; day: string; free_remaining: number};
   review_token: string;
   expires_at: number;
   server_time: number;

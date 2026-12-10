@@ -91,6 +91,8 @@ def create_app():
     app.register_blueprint(spotify_bp)
     from .netflix import bp as netflix_bp
     app.register_blueprint(netflix_bp)
+    from .frames import bp as frames_bp
+    app.register_blueprint(frames_bp)
 
     from .spotify_service import SpotifyCompletionWorker, complete_due_orders
     import os
@@ -110,6 +112,9 @@ def create_app():
     from .netflix.notification_worker import NetflixNotificationWorker
     app.netflix_notification_worker = NetflixNotificationWorker(app=app)
     app.netflix_notification_worker.start()
+    from .frames.notification_worker import FrameNotificationWorker
+    app.frame_notification_worker = FrameNotificationWorker(app=app)
+    app.frame_notification_worker.start()
 
     return app
 

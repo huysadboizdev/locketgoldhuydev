@@ -8,6 +8,7 @@ import { OverlayProvider } from '../context/OverlayContext';
 import { ToastProvider } from '../context/ToastContext';
 import { useToast } from '../hooks/useToast';
 import { ToastViewport } from '../components/common/ToastViewport';
+import {trialPromotion} from './proTrialPromotionFixture';
 
 vi.mock('../hooks/useSiteSettings', () => ({
   useSiteSettings: () => ({
@@ -40,14 +41,14 @@ const AuthToastTrigger = () => {
   );
 };
 
-const renderPopup = (extra?: React.ReactNode) =>
+const renderPopup = (extra?: React.ReactNode,trial?:typeof trialPromotion) =>
   render(
     <MemoryRouter>
       <ToastProvider>
         <OverlayProvider>
           <AuthToastTrigger />
           {extra}
-          <GlobalAnnouncementPopup />
+          <GlobalAnnouncementPopup trialPromotion={trial}/>
           <ToastViewport />
         </OverlayProvider>
       </ToastProvider>
@@ -55,6 +56,13 @@ const renderPopup = (extra?: React.ReactNode) =>
   );
 
 describe('GlobalAnnouncementPopup coordination', () => {
+  it('includes the free trial offer in the existing announcement without a second dialog', () => {
+    vi.useFakeTimers();
+    renderPopup(undefined,trialPromotion);
+    act(()=>vi.advanceTimersByTime(1000));
+    expect(screen.getByText('Hôm nay còn 2/2 suất dùng thử Pro miễn phí')).toBeInTheDocument();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
   afterEach(() => {
     localStorage.clear();
     sessionStorage.clear();

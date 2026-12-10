@@ -30,6 +30,7 @@ export function renderPopupIcon(iconName?: string) {
 }
 
 interface AnnouncementDialogProps {
+  children?: React.ReactNode;
   isOpen: boolean;
   onClose: () => void;
   title: string;
@@ -55,6 +56,7 @@ export const AnnouncementDialog: React.FC<AnnouncementDialogProps> = ({
   layerKind = 'announcement',
   actionEnabled = true,
   onSnooze,
+  children,
 }) => {
   const navigate = useNavigate();
   const uniqueId = useId().replace(/:/g, '');
@@ -113,6 +115,7 @@ export const AnnouncementDialog: React.FC<AnnouncementDialogProps> = ({
             className="custom-scrollbar mt-3 min-h-0 overflow-y-auto whitespace-pre-line px-1 text-sm leading-relaxed text-zinc-300 sm:text-base"
           >
             {message}
+            {children}
           </div>
 
           <div className="mt-6 flex w-full shrink-0 flex-col gap-2.5">

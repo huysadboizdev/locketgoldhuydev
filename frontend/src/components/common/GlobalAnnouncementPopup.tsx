@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {ProTrialOffer,PRO_TRIAL_DESTINATION} from '../../features/proTrial/ProTrialOffer';
 import { useSiteSettings } from '../../hooks/useSiteSettings';
 import { useAuth } from '../../hooks/useAuth';
 import type { AnnouncementPopup, SiteSettingsResponse } from '../../types/api';
@@ -32,13 +33,14 @@ function matchesRoute(currentPath: string, routes?: string[]): boolean {
   });
 }
 
-export const GlobalAnnouncementPopup: React.FC<{settings?:SiteSettingsResponse|null}> = ({settings:sharedSettings}) => {
+export const GlobalAnnouncementPopup: React.FC<{settings?:SiteSettingsResponse|null;trialPromotion?:import('../../features/proTrial/useProTrial').ProTrialStatus|null}> = ({settings:sharedSettings,trialPromotion}) => {
   const localSettings = useSiteSettings(sharedSettings === undefined);
   const settings = sharedSettings === undefined ? localSettings.settings : sharedSettings;
   const { isAuthenticated } = useAuth();
   const { hasAuthToast } = useToast();
   const { hasBlockingDialog } = useOverlay();
   const location = useLocation();
+  const navigate = useNavigate();
 
   const popup = settings?.popup as AnnouncementPopup | undefined;
   const [isDismissedInSession, setIsDismissedInSession] = useState(false);
@@ -205,6 +207,8 @@ export const GlobalAnnouncementPopup: React.FC<{settings?:SiteSettingsResponse|n
       dismissible={popup.dismissible !== false}
       layerKind="announcement"
       onSnooze={popup.dismissible !== false ? handleSnooze : undefined}
-    />
+    >
+      <ProTrialOffer status={trialPromotion} onOpen={()=>{handleDismiss();navigate(PRO_TRIAL_DESTINATION);}}/>
+    </AnnouncementDialog>
   );
 };

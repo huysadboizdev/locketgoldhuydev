@@ -114,7 +114,7 @@ export const ActivationOrderDetails: React.FC<{selectedOrder: ActivationOrder; o
               <div className="flex justify-between">
                 <span className="text-zinc-500">Giá thanh toán:</span>
                 <span className="font-bold text-zinc-900 dark:text-white">
-                  {new Intl.NumberFormat('vi-VN').format(selectedOrder.price_vnd_snapshot)} đ ({new Intl.NumberFormat('vi-VN').format(selectedOrder.price_coin_snapshot)} Coin)
+                  {selectedOrder.is_free_trial ? 'Dùng thử miễn phí · 0đ' : `${new Intl.NumberFormat('vi-VN').format(selectedOrder.price_vnd_snapshot)} đ (${new Intl.NumberFormat('vi-VN').format(selectedOrder.price_coin_snapshot)} Coin)`}
                 </span>
               </div>
               <div className="flex justify-between pt-1 border-t border-zinc-200/50 dark:border-zinc-800">

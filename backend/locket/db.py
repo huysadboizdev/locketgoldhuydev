@@ -874,6 +874,11 @@ def init(force=False):
         from .netflix.storage import migrate as migrate_netflix
         migrate_netflix(conn)
 
+        from .pro_trial import migrate as migrate_pro_trial
+        migrate_pro_trial(conn)
+        from .frames.storage import migrate as migrate_frames
+        migrate_frames(conn)
+
         _migrate_legacy_files(conn)
         _initialized = True
         _initialized_paths.add(current_path)
@@ -2256,6 +2261,8 @@ def _format_plan_row(row, public=True):
         d["features"] = []
     # Coin price is strictly computed by backend: 1 Coin = 1,000 VND
     d["price_coin"] = int(d["price_vnd"] // 1000)
+    from .pro_trial import is_trial
+    d['is_pro_trial'] = is_trial(d)
     # Activation provider metadata (added in the LunaKey migration). Default to
     # legacy values so rows loaded before the migration still render safely.
     d.setdefault("activation_provider", "legacy_locket")
@@ -2774,7 +2781,31 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
             conn.execute("ROLLBACK")
             return ("already_paid", "Đơn thanh toán này đã được xác nhận trước đó.")
 
+        if (row["status"] == "review_needed" and row["bank_transaction_id"] == bank_ref
+                and not manual_override):
+            conn.execute("ROLLBACK")
+            return ("review_needed", "Giao dịch đã được lưu và đang chờ đối soát.")
+
         can_recover_expired = bool(manual_override or recover_expired)
+
+        if (can_recover_expired and row["purpose"] == "plan_purchase"
+                and row["status"] in ("pending", "expired", "cancelled")):
+            # Renewal moves the same activation to the newest QR. A late
+            # receipt for an ancestor must remain visible for reconciliation,
+            # including a cancelled QR that was renewed before bank delivery.
+            renewed_trial = conn.execute("""WITH RECURSIVE renewals(id) AS (
+                SELECT ? UNION
+                SELECT p.id FROM payment_orders p JOIN renewals r
+                    ON p.renewed_from_payment_id=r.id WHERE p.user_id=?
+                ) SELECT 1 FROM activation_orders a JOIN renewals r
+                    ON a.payment_order_id=r.id
+                    WHERE a.is_pro_trial=1 AND a.payment_order_id!=? LIMIT 1""",
+                (payment_id, row["user_id"], payment_id)).fetchone()
+            if renewed_trial:
+                conn.execute("""UPDATE payment_orders SET status='review_needed',
+                    bank_transaction_id=?,paid_at=?,updated_at=? WHERE id=?""", (bank_ref, now, now, payment_id))
+                conn.execute("COMMIT")
+                return ("review_needed", "Mã QR dùng thử đã được thay thế. Giao dịch cần được admin đối soát.")
 
         if row["status"] == "expired" and not can_recover_expired:
             conn.execute("ROLLBACK")
@@ -2859,6 +2890,16 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
             if can_recover_expired and row["status"] == "expired":
                 recoverable_activation_statuses.add("cancelled")
             if act_row and act_row["status"] in recoverable_activation_statuses:
+                from . import pro_trial
+                from .checkout_review import PurchaseReviewError
+                try:
+                    pro_trial.claim(conn, act_row['id'], now)
+                except PurchaseReviewError as exc:
+                    # Money reached an obsolete trial QR. Keep the bank receipt
+                    # for admin reconciliation without granting a second trial.
+                    conn.execute("UPDATE payment_orders SET status='review_needed' WHERE id=?", (payment_id,))
+                    conn.execute('COMMIT')
+                    return ('review_needed', exc.message)
                 next_status = (
                     "completed"
                     if act_row["fulfillment_mode_snapshot"] == "apk_download"
@@ -2928,6 +2969,7 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code=None, new_t
     Returns ('ok', new_payment_dict) or ('error_code', msg).
     """
     from . import payment_service
+    from .checkout_review import PurchaseReviewError
 
     conn = get_conn()
     now = time.time()
@@ -2968,6 +3010,11 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code=None, new_t
         if payment_module_retired(conn, row):
             conn.execute("ROLLBACK")
             return ("module_retired", "module_retired")
+
+        trial_order = conn.execute('SELECT * FROM activation_orders WHERE payment_order_id=?', (old_payment_id,)).fetchone()
+        if trial_order and trial_order['is_pro_trial']:
+            from . import pro_trial
+            pro_trial.ensure_eligible(conn,user_id,trial_order['locket_username'],now=now,exclude_order=trial_order['id'])
 
         st = row["status"]
         if st == "paid":
@@ -3120,6 +3167,10 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code=None, new_t
         conn.execute("COMMIT")
         new_row = get_payment_order_by_id(new_id)
         return ("ok", new_row)
+    except PurchaseReviewError as exc:
+        if conn.in_transaction:
+            conn.execute('ROLLBACK')
+        return (exc.code, exc.message)
     except payment_service.PaymentCodePoolExhaustedError:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
@@ -3236,6 +3287,8 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
         # Recover a committed order before checking current sale policy, lookup
         # state, balance or the review token. A concurrent retry may have passed
         # the route's replay read before the first request committed.
+        # A writer may have waited across Vietnam midnight for this lock.
+        now = time.time()
         normalized_coupon_code = None
         if coupon_code:
             from . import coupon_service
@@ -3274,6 +3327,10 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             conn.execute("ROLLBACK")
             return ("error", "plan_unavailable")
         plan = _format_plan_row(plan_row, public=False)
+        from . import pro_trial
+        trial_offer = pro_trial.offer(conn, plan, user_id, locket_username, 'coin',
+                                      coupon_code=coupon_code, now=now)
+        pro_trial.verify_trial_review(review_token, trial_offer)
         if validated_service_type is not None and plan['service_type'] != validated_service_type:
             conn.execute("ROLLBACK")
             return ("error", "service_type_changed")
@@ -3384,12 +3441,16 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
         coupon_id = coupon_info["id"] if coupon_info else None
         coupon_code_snapshot = coupon_info["code"] if coupon_info else None
 
+        if trial_offer and trial_offer['is_free']:
+            price_vnd = price_coin = 0
+            disc_vnd, disc_coin = orig_vnd, orig_coin
+
         if review_enabled(review_token):
             user = dict(conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
             activation_sale_block(plan, user)
             verify_review(review_token, user_id, activation_terms(plan, "coin", platform,
                 (locket_username or "").strip(), contact_zalo, contact_facebook,
-                provider_uid=provider_uid, quote=quote, coupon_code=normalized_coupon_code))
+                provider_uid=provider_uid, quote=quote, coupon_code=normalized_coupon_code, trial=trial_offer))
         if mode_mismatch or provider_mismatch:
             conn.execute("ROLLBACK")
             return ("error", "fulfillment_mode_mismatch" if mode_mismatch else "provider_mismatch")
@@ -3449,6 +3510,8 @@ def purchase_plan_with_coin_atomic(user_id, plan_id, platform, fulfillment_mode,
             ),
         )
         order_id = cursor.lastrowid
+        pro_trial.stamp(conn, order_id, trial_offer)
+        pro_trial.claim(conn, order_id, now)
         from .spotify_service import stamp_order
         stamp_order(conn, order_id, plan, paid_at=now, spotify_uid=spotify_uid)
         balance_after = balance_before - price_coin

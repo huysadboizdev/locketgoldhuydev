@@ -294,6 +294,8 @@ Trong dashboard:
 
 ## Troubleshooting
 
+Khung Locket cần nhập danh mục và lưu PNG ngoài Git. Xem [hướng dẫn triển khai khung](../docs/locket-frame-requests.md#nhập-danh-mục-lên-máy-chủ), đặt `LOCKET_FRAMES_ROOT` trên ổ bền vững cho cả service/importer, và sao lưu thư mục này cùng SQLite.
+
 | Triệu chứng                                           | Nguyên nhân thường gặp                                                                                               |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `journalctl` báo `ADMIN_PASSWORD not set` ở login | `.env` thiếu var hoặc `EnvironmentFile=` trong service trỏ sai path                                                |

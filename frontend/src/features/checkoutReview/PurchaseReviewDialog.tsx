@@ -30,7 +30,7 @@ function ReviewContent({controller: c}: {controller: CheckoutReviewController}) 
     ...(r.contact.zalo ? [['Zalo liên hệ', r.contact.zalo]] : []),
     ...(r.contact.facebook ? [['Facebook liên hệ', r.contact.facebook]] : []),
     ['Bàn giao', r.source === 'keyshop' && r.product === 'locket' ? 'Mã và hướng dẫn nâng cấp trong chi tiết đơn' : fulfillment[r.fulfillment]],
-    ['Thanh toán', r.method === 'coin' ? 'Ví Coin' : 'VietQR / chuyển khoản'],
+    ['Thanh toán', r.trial?.is_free ? 'Dùng thử miễn phí · 0 đ' : r.method === 'coin' ? 'Ví Coin' : 'VietQR / chuyển khoản'],
   ] : [];
   return <ModalPortal isOpen onClose={c.close} dismissible={!c.submitting} className="max-w-xl" ariaLabelledBy={id}>
     <div className="border-b border-amber-200/70 bg-gradient-to-br from-amber-50 to-white p-5 dark:border-amber-900/40 dark:from-amber-950/40 dark:to-zinc-900 sm:p-6">
@@ -51,8 +51,8 @@ function ReviewContent({controller: c}: {controller: CheckoutReviewController}) 
         <div className="space-y-2 rounded-2xl bg-zinc-50 p-4 text-sm dark:bg-zinc-950">
           <div className="flex justify-between gap-3 text-zinc-500"><span>Giá gốc</span><span>{money(r.original_vnd)}</span></div>
           {r.discount_vnd > 0 && <div className="flex justify-between gap-3 text-emerald-600"><span>Giảm giá {r.coupon_code}</span><span>−{money(r.discount_vnd)}</span></div>}
-          <div className="flex justify-between gap-3 border-t border-zinc-200 pt-3 text-base font-extrabold dark:border-zinc-800"><span>Tổng thanh toán</span><span className="text-amber-700 dark:text-amber-400">{r.method === 'coin' ? `${r.total_coin} Coin` : money(r.total_vnd)}</span></div>
-          {r.method === 'coin' && <p className="text-xs text-zinc-500">Ví hiện có {r.balance_coin} Coin · Sau mua: {Math.max(0, r.balance_after_coin ?? r.balance_coin - r.total_coin)} Coin</p>}
+          <div className="flex justify-between gap-3 border-t border-zinc-200 pt-3 text-base font-extrabold dark:border-zinc-800"><span>Tổng thanh toán</span><span className="text-amber-700 dark:text-amber-400">{r.trial?.is_free ? money(0) : r.method === 'coin' ? `${r.total_coin} Coin` : money(r.total_vnd)}</span></div>
+          {r.method === 'coin' && !r.trial?.is_free && <p className="text-xs text-zinc-500">Ví hiện có {r.balance_coin} Coin · Sau mua: {Math.max(0, r.balance_after_coin ?? r.balance_coin - r.total_coin)} Coin</p>}
         </div>
         {r.notices.map((notice, index) => <p key={index} className="flex gap-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{notice}</p>)}
         {r.method === 'qr' && <p className="text-xs leading-5 text-zinc-500">Sau khi bạn xác nhận, hệ thống mới tạo mã QR. Đơn được xử lý khi server xác nhận đã nhận tiền.</p>}
@@ -66,7 +66,7 @@ function ReviewContent({controller: c}: {controller: CheckoutReviewController}) 
         <button type="button" onClick={() => void c.confirm()} disabled={!r || c.loading || c.submitting || expired || insufficient}
           data-guide-confirm={guided ? 'true' : undefined}
           className={`seasonal-action flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 text-sm font-extrabold text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 ${guided ? 'ring-4 ring-amber-400/50 ring-offset-2 shadow-lg shadow-amber-500/30 dark:ring-offset-zinc-900' : ''}`}>
-          {c.submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{c.submitting ? 'Đang gửi yêu cầu…' : r ? r.method === 'coin' ? `Xác nhận mua · ${r.total_coin} Coin` : `Xác nhận tạo QR · ${money(r.total_vnd)}` : 'Đợi kiểm tra gói'}
+          {c.submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{c.submitting ? 'Đang gửi yêu cầu…' : r ? r.trial?.is_free ? 'Xác nhận nhận miễn phí · 0 đ' : r.method === 'coin' ? `Xác nhận mua · ${r.total_coin} Coin` : `Xác nhận tạo QR · ${money(r.total_vnd)}` : 'Đợi kiểm tra gói'}
         </button>
       </div>
     </div>

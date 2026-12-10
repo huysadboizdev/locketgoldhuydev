@@ -1,5 +1,21 @@
 # Locket Gold Pro 4 in 1
 
+## Gói dùng thử 5.000đ — 10/12/2026
+
+- Chính sách áp dụng tự động cho gói `manual_locket_pro`, dịch vụ Locket, giá gốc **5.000đ**; không phụ thuộc tên/slug hay thời hạn gói. Admin tiếp tục quản lý thời hạn, quyền lợi và trạng thái mở bán như hiện tại.
+- Mỗi tài khoản website chỉ được nhận/mua dùng thử **một lần duy nhất**, dù miễn phí hay trả phí. Lịch sử được lưu trong `pro_trial_claims`; hủy/hoàn tiền sau khi đã nhận hoặc thanh toán không khôi phục quyền dùng thử. Các đơn Pro lịch sử có snapshot giá gốc 5.000đ đã thanh toán cũng được tính khi migration chạy.
+- Hai suất miễn phí dùng chung cho toàn bộ gói thử Pro, làm mới **00:00 giờ Việt Nam (UTC+7)**, không cộng dồn. Mở trang/xem giá không giữ suất. Xác nhận nhận miễn phí và tạo đơn thành công mới tính suất.
+- Sau khi đủ hai suất, tài khoản chưa dùng thử được mua giá 5.000đ qua Coin/VietQR. Gói thử không cộng thêm coupon. Giá, loại miễn phí/trả phí và ngày được ràng buộc trong bước xác nhận của server; hết suất trong lúc xem thì khách phải kiểm tra và xác nhận lại giá.
+- Đơn miễn phí có snapshot tổng 0đ và nhãn riêng. Hệ thống dùng giao dịch tạo đơn Coin với ghi nợ 0, không tạo QR ngân hàng 0đ; admin bàn giao thủ công như Pro thường.
+- QR chưa trả tiền chỉ chặn tạm trong thời gian hiệu lực, chưa mất quyền dùng thử. QR hết hạn/hủy được đăng ký lại; cả API tạo lại QR và xác nhận tiền đều kiểm tra quyền dưới khóa ghi SQLite. Tiền đến QR cũ sau khi đã dùng một lượt khác được giữ ở `review_needed` để đối soát, không cấp lượt thứ hai.
+- Nếu QR đã được thay thế qua một hoặc nhiều lần gia hạn, giao dịch đến QR tổ tiên được giữ cùng mã giao dịch ngân hàng ở `review_needed`; không thanh toán thay QR mới hoặc cấp thêm lượt. Webhook lặp của cùng giao dịch chỉ xác nhận đã tiếp nhận, không thay đổi đơn hay số dư lần nữa.
+- Thẻ gói giữ giá gốc 5.000đ và nút Dùng thử ngay, không tải/hiện hạn mức hoặc điều kiện dài trong danh mục. Khi khách bấm gói, hộp chi tiết mới kiểm tra và thông báo còn suất/hết suất/đã dùng thử; bước thanh toán tiếp tục xác nhận đúng giá. Lịch sử và Admin phân biệt đơn miễn phí/trả phí; Admin có bộ đếm suất trong ngày.
+- Pop-up thông báo hiện có và lời chào/menu tinh linh có mục dùng thử miễn phí khi tài khoản đủ điều kiện và có gói thử đang mở bán/còn hàng. Tinh linh có dấu báo số suất; số suất 2/2 hoặc 1/2 lấy từ server, tự ẩn khi hết suất, đã dùng thử hoặc đang chờ thanh toán. Một lần tải trạng thái ở cấp ứng dụng được chia sẻ cho các nơi thông báo, cập nhật mỗi 30 giây/khi quay lại cửa sổ và lúc đổi ngày; tạm ngừng quảng bá trong luồng thanh toán. Nút Xem gói dùng thử chỉ mở danh mục Pro, không giữ suất hay tạo đơn. Giữ quy tắc bật/tắt, đối tượng, tạm ẩn và ưu tiên hộp thoại của các thông báo hiện có.
+- Chống trùng thêm theo username và link hồ sơ tương ứng. Link chia sẻ `locket.camera/links/...` chỉ so được chính token đó; không suy ra UID hoặc đảm bảo nhận ra mọi tài khoản Locket đổi username/link. Giới hạn tài khoản website được thực thi độc lập ở backend.
+- Migration thêm cột và bảng lịch sử, không đổi giá/thời hạn gói, không xóa đơn cũ. Sao lưu database trước khi triển khai; thay đổi source local chưa tự triển khai production.
+- Xác minh local: 22 test chính sách dùng thử và 68 test review thanh toán đạt (90 test); toàn bộ 406 test frontend đạt; production build đạt, còn cảnh báo kích thước chunk >500 kB hiện có. Rà soát độc lập đã kiểm tra và xác nhận bản sửa luồng tạo lại QR. Có kiểm tra 5 yêu cầu nhận đồng thời, mốc 00:00 và trường hợp chờ khóa ghi qua nửa đêm. Các test dùng database tạm và fixture, không mua/kích hoạt thật.
+- Sau bổ sung thông báo: 23 test dùng thử backend và toàn bộ 415 test frontend đạt; build đạt. Có kiểm tra số suất thực tế, ẩn ưu đãi không còn áp dụng, ghép vào pop-up hiện có, hiển thị trong tinh linh và điều hướng tới Pro.
+
 Module admin xử lý thủ công. Module không tạo sẵn gói, giá, thời hạn, quyền lợi, quà tặng hoặc nội dung giảm giá. Shop tự nhập và mở bán từng gói trong Admin.
 
 ## Tạo gói
