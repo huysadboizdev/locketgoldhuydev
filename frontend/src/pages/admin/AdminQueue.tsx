@@ -12,6 +12,7 @@ import {
 import { fetchAdminQueue } from '../../api/adminEndpoints';
 import type { AdminQueueItem } from '../../types/admin';
 import { AdminPagination, ADMIN_PAGE_SIZE } from '../../components/admin/AdminPagination';
+import { AdminStatusBadge } from '../../components/admin/AdminStatusBadge';
 
 export const AdminQueue: React.FC = () => {
   const [items, setItems] = useState<AdminQueueItem[]>([]);
@@ -65,22 +66,6 @@ export const AdminQueue: React.FC = () => {
   const formatDate = (timestamp: number) => {
     if (!timestamp) return '---';
     return new Date(timestamp * 1000).toLocaleTimeString('vi-VN');
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'processing':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500/30 animate-pulse';
-      case 'waiting':
-      case 'queued':
-        return 'bg-amber-500/10 text-amber-400 border-amber-500/30';
-      case 'completed':
-        return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
-      case 'error':
-        return 'bg-rose-500/10 text-rose-400 border-rose-500/30';
-      default:
-        return 'bg-zinc-800 text-zinc-400 border-zinc-700';
-    }
   };
 
   return (
@@ -204,9 +189,7 @@ export const AdminQueue: React.FC = () => {
                       </span>
                     </td>
                     <td data-label="Trạng thái" className="py-3 px-4">
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(item.status)}`}>
-                        {item.status}
-                      </span>
+                      <AdminStatusBadge status={item.status} kind="queue" />
                     </td>
                     <td data-label="Thời gian ước tính" className="py-3 px-4 text-zinc-300">
                       {item.estimated_time ? `~${item.estimated_time}s` : '---'}

@@ -42,6 +42,35 @@ it('shows bank payments and key orders in one table and one pager with no source
   expect(keys.fetchAdminNetflixOrders).not.toHaveBeenCalled();
 });
 
+it('groups transaction details into six readable columns with Vietnamese statuses',async()=>{
+  mount();
+  await screen.findByText('NF-KEY-19');
+  expect(screen.getAllByRole('columnheader')).toHaveLength(6);
+  const bankRow = screen.getByText('BANK-19').closest('tr')!;
+  expect(within(bankRow).getByText('Chờ thanh toán')).toHaveClass('admin-status-badge');
+  expect(within(bankRow).getByText('buyer').closest('td')).toHaveTextContent('Nạp ví Coin');
+  expect(within(bankRow).getByText('20 Coin').closest('td')).toHaveTextContent('20.000');
+  const keyRow = screen.getByText('NF-KEY-19').closest('tr')!;
+  expect(within(keyRow).getByText('Cần đối soát')).toHaveAttribute('data-tone','warning');
+});
+
+it('requires a meaningful manual confirmation reason before sending the transaction action',async()=>{
+  mount();
+  await screen.findByText('BANK-19');
+  fireEvent.click(screen.getByTitle('Xác nhận thanh toán thủ công'));
+  const dialog = await screen.findByRole('dialog');
+  const reason = within(dialog).getByLabelText(/Lý do xác nhận thủ công/);
+  fireEvent.change(reason,{target:{value:'  ok  '}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Xác nhận thủ công'}));
+  expect(api.manuallyConfirmAdminPayment).not.toHaveBeenCalled();
+  expect(dialog).toHaveTextContent('tối thiểu 5 ký tự');
+  expect(reason).toHaveFocus();
+  fireEvent.change(reason,{target:{value:'  Kiểm tra sao kê  '}});
+  fireEvent.change(within(dialog).getByLabelText(/Mã giao dịch ngân hàng/),{target:{value:'  BANK-VERIFIED  '}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Xác nhận thủ công'}));
+  await waitFor(()=>expect(api.manuallyConfirmAdminPayment).toHaveBeenCalledWith(19,'Kiểm tra sao kê','BANK-VERIFIED'));
+});
+
 it('keeps global pagination when retrying a key order',async()=>{
   vi.mocked(api.fetchAdminTransactions).mockResolvedValue(history([keyRow],21));
   mount();
@@ -118,5 +147,5 @@ it('refreshes selected detail independently after retry moves it outside the sta
   fireEvent.click(within(dialog).getByRole('button',{name:/Thử lại/}));
   await waitFor(()=>expect(api.fetchAdminKeyTransaction).toHaveBeenCalledWith(19));
   await waitFor(()=>expect(within(dialog).queryByRole('button',{name:/Thử lại/})).not.toBeInTheDocument());
-  expect(dialog).toHaveTextContent('queued');
+  expect(dialog).toHaveTextContent('Đang xếp hàng');
 });

@@ -1,11 +1,15 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminOrders } from '../pages/admin/AdminOrders';
 import { OverlayProvider } from '../context/OverlayContext';
 import type { AdminActivationOrder } from '../types/admin';
 import {
   fetchAdminOrders,
+  startManualAdminOrder,
+  completeManualAdminOrder,
+  cancelManualAdminOrder,
+  refundManualAdminOrder,
   reconcileAdminProviderJob,
   retryAdminProviderJob,
 } from '../api/adminEndpoints';
@@ -62,6 +66,76 @@ const openDetail = async () => {
 };
 
 describe('AdminOrders LunaKey provider actions', () => {
+  it('groups the table into six readable columns and translates order status in the row and detail', async () => {
+    mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder,
+      status: 'completed', user_username: 'customer.with.a.long.username', user_email: 'buyer@example.com',
+    }], pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    expect(await screen.findByText('customer.with.a.long.username')).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Đơn hàng / Khách hàng', 'Người nhận / Liên hệ', 'Gói dịch vụ', 'Thanh toán', 'Trạng thái / Ngày tạo', 'Thao tác',
+    ]);
+    const row = screen.getByText('customer.with.a.long.username').closest('tr')!;
+    expect(within(row).getByText('Hoàn tất')).toHaveClass('admin-order-status');
+    expect(within(row).queryByText('completed')).not.toBeInTheDocument();
+    const dialog = await openDetail();
+    expect(within(dialog).getByText('Hoàn tất')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('buyer@example.com');
+  });
+
+  it.each([
+    ['paid', 'Chờ xử lý'], ['processing', 'Đang kích hoạt'], ['queued', 'Trong hàng đợi'],
+    ['awaiting_payment', 'Chờ thanh toán'], ['failed', 'Thất bại'], ['cancelled', 'Đã hủy'], ['refunded', 'Đã hoàn tiền'],
+  ])('uses a Vietnamese badge for %s', async (status, label) => {
+    mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder, status }],
+      pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    const row = (await screen.findByText('#55')).closest('tr')!;
+    expect(within(row).getByText(label)).toHaveClass('admin-order-status');
+  });
+
+  it('keeps manual contacts and the start action available in the grouped row', async () => {
+    mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder,
+      activation_provider_snapshot: 'manual_locket', fulfillment_mode_snapshot: 'manual_contact',
+      contact_zalo: '0912345678', contact_facebook: 'https://facebook.com/buyer',
+    }], pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    const row = (await screen.findByText('#55')).closest('tr')!;
+    expect(within(row).getByRole('link', { name: 'Zalo: 0912345678' })).toHaveAttribute('href', 'tel:0912345678');
+    expect(within(row).getByRole('link', { name: 'Facebook' })).toHaveAttribute('href', 'https://facebook.com/buyer');
+    fireEvent.click(within(row).getByTitle('Nhận xử lý đơn'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận nhận xử lý' }));
+    await waitFor(() => expect(startManualAdminOrder).toHaveBeenCalledWith(55, undefined));
+  });
+
+  it('keeps completion and cancellation available with the cancellation reason guard', async () => {
+    mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder,
+      fulfillment_mode_snapshot: 'manual_contact', status: 'processing',
+    }], pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    fireEvent.click(await screen.findByTitle('Xác nhận hoàn tất'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hoàn tất' }));
+    await waitFor(() => expect(completeManualAdminOrder).toHaveBeenCalledWith(55, undefined));
+    fireEvent.click(await screen.findByTitle('Hủy đơn hàng'));
+    expect(screen.getByRole('button', { name: 'Xác nhận hủy đơn' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Lý do hủy đơn/), { target: { value: 'Không liên hệ được khách' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hủy đơn' }));
+    await waitFor(() => expect(cancelManualAdminOrder).toHaveBeenCalledWith(55, 'Không liên hệ được khách'));
+  });
+
+  it('requires an external transfer confirmation and reference for a QR refund', async () => {
+    mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder, payment_method: 'qr' }],
+      pagination: { total: 1, page: 1, limit: 10, pages: 1 } } as any);
+    renderAdmin();
+    fireEvent.click(await screen.findByTitle('Hoàn tiền đơn hàng'));
+    fireEvent.change(screen.getByLabelText(/Lý do hoàn tiền/), { target: { value: 'Khách yêu cầu hoàn tiền' } });
+    expect(screen.getByRole('button', { name: 'Xác nhận hoàn tiền' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText(/Mã tham chiếu ngân hàng/), { target: { value: 'FT12345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hoàn tiền' }));
+    await waitFor(() => expect(refundManualAdminOrder).toHaveBeenCalledWith(55, 'Khách yêu cầu hoàn tiền', true, 'FT12345'));
+  });
+
   it('filters Pro manual orders and shows their verified username without DNS promises', async () => {
     mockedFetchOrders.mockResolvedValue({ success: true, items: [{ ...lunakeyOrder,
       id: 99, activation_provider_snapshot: 'manual_locket_pro', fulfillment_mode_snapshot: 'manual_contact',

@@ -1,5 +1,6 @@
 import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
 import { useAdminRefresh } from '../../hooks/useAdminRefresh';
+import { AdminStatusBadge } from '../../components/admin/AdminStatusBadge';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   DollarSign,
@@ -301,17 +302,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                         </span>
                       </td>
                       <td data-label="Trạng thái" className="py-2.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            ord.status === 'completed'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : ord.status === 'failed'
-                              ? 'bg-rose-500/20 text-rose-300'
-                              : 'bg-amber-500/20 text-amber-300'
-                          }`}
-                        >
-                          {ord.status}
-                        </span>
+                        <AdminStatusBadge status={ord.status} kind="activation" />
                       </td>
                     </tr>
                   ))}
@@ -362,17 +353,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                         {pm.purpose === 'wallet_topup' ? 'Nạp Coin' : 'Mua gói trực tiếp'}
                       </td>
                       <td data-label="Trạng thái" className="py-2.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            pm.status === 'paid'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : pm.status === 'pending'
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-zinc-800 text-zinc-400'
-                          }`}
-                        >
-                          {pm.status}
-                        </span>
+                        <AdminStatusBadge status={pm.status} kind="payment" />
                       </td>
                     </tr>
                   ))}

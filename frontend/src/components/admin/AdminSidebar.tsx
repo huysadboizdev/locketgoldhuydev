@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -49,6 +49,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   queueCount = 0,
   onCloseMobile,
 }) => {
+  const navigationId = useId();
   const menuItems = [
     {
       id: 'overview' as AdminTab,
@@ -117,76 +118,71 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
   ];
 
+  const groups: { id: string; label: string; tabs: AdminTab[] }[] = [
+    { id: 'operations', label: 'Vận hành', tabs: ['overview', 'users', 'orders', 'frame-requests', 'payments', 'queue'] },
+    { id: 'catalog', label: 'Danh mục', tabs: ['netflix', 'plans', 'coupons', 'reviews', 'creators'] },
+    { id: 'system', label: 'Hệ thống', tabs: ['system', 'audit-logs'] },
+  ];
+
   return (
-    <aside className="admin-sidebar flex h-full min-h-0 w-full flex-col border-r border-zinc-800/80 bg-zinc-950 select-none">
+    <aside className="admin-sidebar">
       {/* Brand Header */}
-      <div className="flex shrink-0 items-center gap-3 border-b border-zinc-800/80 px-4 py-5">
+      <div className="admin-brand">
         <img
           src="/logo-locket.png"
           alt=""
           aria-hidden="true"
-          className="h-11 w-11 shrink-0 object-contain drop-shadow-[0_5px_12px_rgba(244,114,182,0.32)]"
+          className="admin-brand-logo"
         />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-extrabold tracking-tight text-white">Locket Gold</p>
-          <p className="mt-1 text-[11px] text-zinc-500">Huy Dev <span className="text-amber-400">/ Admin</span></p>
+          <p className="admin-brand-name">Locket Gold</p>
+          <p className="admin-brand-description">Huy Dev <span>/ Admin</span></p>
         </div>
         {onCloseMobile && <button type="button" onClick={onCloseMobile} aria-label="Đóng menu"
           data-autofocus="true" className="admin-icon-button shrink-0"><X className="h-5 w-5" /></button>}
       </div>
 
       {/* Navigation Links */}
-      <nav aria-label="Các mục quản trị" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-1.5">
-        <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-          Phân Hệ Quản Lý
-        </div>
+      <nav aria-label="Các mục quản trị" className="admin-navigation">
+        {groups.map(group => (
+          <section key={group.id} className="admin-nav-group" aria-labelledby={`${navigationId}-${group.id}`}>
+            <h2 id={`${navigationId}-${group.id}`} className="admin-nav-group-title">{group.label}</h2>
+            <ul className="admin-nav-list">
+              {menuItems.filter(item => group.tabs.includes(item.id)).map(item => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
 
-        {menuItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => {
-                onSelectTab(item.id);
-                if (onCloseMobile) onCloseMobile();
-              }}
-              className={`admin-nav-item flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3.5 py-3 text-xs font-semibold transition-all ${
-                isActive
-                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30 shadow-sm'
-                  : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200 border border-transparent'
-              }`}
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <Icon className={`h-4 w-4 ${isActive ? 'text-amber-400' : 'text-zinc-400'}`} />
-                <span>{item.label}</span>
-              </div>
-
-              {item.badge !== undefined && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    item.badgeVariant === 'amber'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-sky-500/20 text-sky-300'
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                return (
+                  <li key={item.id}>
+                    <button type="button" className="admin-nav-item"
+                      aria-label={`${item.label}${item.badge !== undefined ? ` ${item.badge}` : ''}`}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => {
+                        onSelectTab(item.id);
+                        onCloseMobile?.();
+                      }}>
+                      <span className="admin-nav-label">
+                        <Icon aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <span className={`admin-nav-badge admin-nav-badge-${item.badgeVariant}`}>{item.badge}</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </nav>
 
       {/* Footer / Quick Links */}
-      <div className="shrink-0 p-3 border-t border-zinc-800/80 space-y-2">
+      <div className="admin-sidebar-footer">
         <Link
           to="/dashboard"
           onClick={onCloseMobile}
-          className="flex w-full items-center justify-between rounded-xl bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800 px-3.5 py-2.5 text-xs font-semibold text-zinc-300 hover:text-white transition-colors"
+          className="admin-dashboard-link"
         >
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
