@@ -20,6 +20,9 @@ import { OrdersView } from './dashboard/OrdersView';
 import { FeedbackView } from './dashboard/FeedbackView';
 import {LocketFrames} from '../features/locketFrames/LocketFrames';
 import { ThemeToggle } from '../components/layout/ThemeToggle';
+import {DashboardMobileNavigation} from '../components/layout/DashboardMobileNavigation';
+import {usePurchaseGuide} from '../features/purchaseGuide/PurchaseGuideProvider';
+import './dashboard/dashboard.css';
 import { PostServiceReviewPrompt } from '../components/reviews/PostServiceReviewPrompt';
 import { useReviews } from '../hooks/useReviews';
 import { useToast } from '../hooks/useToast';
@@ -56,6 +59,7 @@ export const DashboardPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<DashboardTab>(tabParam);
 
   const { user, logout } = useAuth();
+  const purchaseGuide = usePurchaseGuide();
   const toast = useToast();
   const { hasActiveOverlay } = useOverlay();
   const reviewState = useReviews({ loadPublic: false });
@@ -230,7 +234,7 @@ export const DashboardPage: React.FC = () => {
                 aria-hidden="true"
                 className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 object-contain drop-shadow-[0_5px_10px_rgba(244,114,182,0.25)]"
               />
-              <div className="flex min-w-0 flex-col">
+              <div className="dashboard-brand-copy flex min-w-0 flex-col">
                 <span className="truncate text-[11px] sm:text-sm font-extrabold tracking-tight text-zinc-900 dark:text-white">
                   Locket Gold - Huy Dev
                 </span>
@@ -270,22 +274,8 @@ export const DashboardPage: React.FC = () => {
             </button>
 
             {/* Theme Toggle */}
-            <ThemeToggle />
-
-            {user && (
-              <button
-                type="button"
-                onClick={() => handleTabChange('account')}
-                aria-label="Mở thông tin tài khoản"
-                className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold sm:hidden ${
-                  activeTab === 'account'
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {(user.display_name || user.username || 'U').charAt(0).toUpperCase()}
-              </button>
-            )}
+            <div className="hidden md:flex"><ThemeToggle /></div>
+            <div ref={purchaseGuide?.setLauncherTarget} className="flex h-11 w-11 shrink-0 items-center justify-center" />
 
             {/* User Profile / Logout */}
             {user && (
@@ -458,7 +448,7 @@ export const DashboardPage: React.FC = () => {
         </aside>
 
         {/* Content Area */}
-        <main className="flex-1 min-w-0 min-h-[calc(100dvh-5.75rem)] rounded-[26px] sm:rounded-[30px] border border-amber-500/15 bg-white/55 dark:bg-zinc-900/45 p-3.5 sm:p-5 lg:p-6 pb-20 md:pb-6 shadow-[0_22px_70px_rgba(141,99,7,0.07)] backdrop-blur-sm">
+        <main className="flex-1 min-w-0 min-h-[calc(100dvh-5.75rem)] rounded-[26px] sm:rounded-[30px] border border-amber-500/15 bg-white/55 dark:bg-zinc-900/45 p-3.5 sm:p-5 lg:p-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 shadow-[0_22px_70px_rgba(141,99,7,0.07)] backdrop-blur-sm">
           <SeasonalBanner compact />
           <div key={activeTab === 'locket' || activeTab === 'netflix' ? 'keyshop' : activeTab} className="gold-rise">
           {activeTab === 'overview' && (
@@ -566,107 +556,7 @@ export const DashboardPage: React.FC = () => {
       />
 
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
-        aria-label="Thanh điều hướng di động"
-      >
-        <div className="flex h-14 gap-1 overflow-x-auto px-1 [&>button]:min-w-[4.25rem] [&>button]:shrink-0 [&>button]:flex-1">
-          <button
-            type="button"
-            onClick={() => handleTabChange('overview')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${
-              activeTab === 'overview'
-                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                : 'text-zinc-500'
-            }`}
-          >
-            <LayoutDashboard className="h-4 w-4" />
-            <span>Tổng quan</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange('locket')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${activeTab === 'locket' ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-zinc-500'}`}
-          >
-            <Crown className="h-4 w-4" />
-            <span>Locket Gold</span>
-          </button>
-
-          <button
-            type="button"
-            aria-label="Locket Gold Pro 4 in 1"
-            onClick={() => handleTabChange('wizard')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${
-              activeTab === 'wizard'
-                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                : 'text-zinc-500'
-            }`}
-          >
-            <Zap className="h-4 w-4" />
-            <span>Pro 4 in 1</span>
-          </button>
-
-          <button type="button" aria-label="Khung Locket" onClick={()=>handleTabChange('frames')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${activeTab==='frames'?'text-amber-600 dark:text-amber-400 font-bold':'text-zinc-500'}`}>
-            <Image className="h-4 w-4"/><span>Khung</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange('netflix')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${activeTab === 'netflix' ? 'text-red-600 dark:text-red-400 font-bold' : 'text-zinc-500'}`}
-          >
-            <Tv className="h-4 w-4" />
-            <span>Netflix</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange('wallet')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${
-              activeTab === 'wallet'
-                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                : 'text-zinc-500'
-            }`}
-          >
-            <Coins className="h-4 w-4" />
-            <span>Ví Coin</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange('orders')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${
-              activeTab === 'orders'
-                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                : 'text-zinc-500'
-            }`}
-          >
-            <ShoppingBag className="h-4 w-4" />
-            <span>Đơn hàng</span>
-            {activeOrdersCount > 0 && (
-              <span className="absolute top-1 right-3 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-500 text-white font-bold text-[8px]">
-                {activeOrdersCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange('feedback')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] min-h-[44px] ${
-              activeTab === 'feedback'
-                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                : 'text-zinc-500'
-            }`}
-          >
-            <MessageSquareHeart className="h-4 w-4" />
-            <span>Feedback</span>
-          </button>
-        </div>
-      </nav>
+      <DashboardMobileNavigation activeTab={activeTab} activeOrdersCount={activeOrdersCount} onChange={handleTabChange}/>
     </div>
   );
 };

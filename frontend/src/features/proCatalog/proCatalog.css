@@ -54,3 +54,37 @@
   .pro-plan-card .pro-gift-name{grid-column:2;grid-row:1 / span 2;align-self:center}
   .pro-plan-card .pro-gift-label{grid-column:1;grid-row:2;justify-self:center;font-size:.5625rem;padding:2px;white-space:nowrap}
 }
+
+/* Keep purchase controls ahead of mobile disclosures and desktop benefits fully open. */
+.pro-plan-card>.pro-benefits{order:1}
+.pro-plan-card>.pro-plan-bottom{order:2}
+.pro-plan-cta{font-family:inherit;cursor:pointer}
+.pro-plan-cta:disabled{cursor:wait}
+.pro-plan-cta:focus-visible,.pro-benefits-toggle:focus-visible{outline:3px solid #dd970c;outline-offset:4px}
+.pro-benefits-toggle{display:none}
+@media(max-width:639px){
+  .pro-plan-card{padding:28px 14px 12px;border-radius:16px;box-shadow:3px 3px 0 #dcc89f}
+  .pro-plan-card .pro-plan-heading{min-height:44px;gap:9px}
+  .pro-plan-card .pro-locket-icon{width:40px;height:40px}
+  .pro-plan-card .pro-plan-heading h3{font-size:1.125rem}
+  .pro-plan-card .pro-plan-kicker{font-size:.625rem}
+  .pro-plan-card .pro-plan-price{margin:10px 0 6px;flex-direction:row;align-items:baseline;flex-wrap:wrap;column-gap:10px}
+  .pro-plan-card .pro-plan-price strong{font-size:1.75rem}
+  .pro-plan-card .pro-plan-description{font-size:.75rem;line-height:1.5;margin-bottom:6px}
+  .pro-plan-card .pro-plan-platform{margin-bottom:0}
+  .pro-plan-card>.pro-plan-bottom{order:1;margin-top:0;padding-top:12px}
+  .pro-plan-card>.pro-benefits{order:2;margin-top:10px}
+  .pro-plan-card .pro-plan-footnote{margin-top:5px}
+  .pro-benefits-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:9px 10px;border:1px solid currentColor;border-radius:10px;background:transparent;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+  .pro-benefits-toggle strong{display:block;font-size:.75rem;line-height:1.45;font-weight:750}
+  .pro-benefits-count{display:block;margin-top:2px;font-size:.6875rem;line-height:1.4;opacity:.8}
+  .pro-benefits-toggle>svg{flex-shrink:0}
+  .pro-benefits-toggle[aria-expanded=true]>svg{transform:rotate(180deg)}
+  .pro-benefits--compact[data-expanded=false]:has(.pro-benefits-toggle)>.pro-benefits-content{display:none}
+  .pro-benefits--compact[data-expanded=true]>.pro-benefits-content{padding-top:12px}
+  .pro-plan-card .pro-gifts ul{display:flex;flex-direction:column}
+  .pro-plan-card .pro-gifts li{display:flex;align-items:center;gap:8px}
+  .pro-plan-card .pro-gifts .pro-app-icon{width:24px;height:24px}
+  .pro-plan-card .pro-gift-name{flex:1}
+  .pro-plan-card .pro-gift-label{font-size:.5625rem;padding:3px}
+}

@@ -71,13 +71,13 @@ it('shows only history and totals for the current product instead of filtering a
     Promise.resolve(kind === 'locket' ? history([goldOrder], 1) : history([order], 35)));
   const view = render(<NetflixStore productType="locket" onBalanceChanged={vi.fn()} />);
   await screen.findByRole('button', {name: /LK-HISTORY/});
-  expect(api.fetchNetflixOrders).toHaveBeenCalledWith(30, 0, 'locket');
+  expect(api.fetchNetflixOrders).toHaveBeenCalledWith(5, 0, 'locket');
   expect(screen.getByText('Trang 1/1 · 1 đơn')).toBeInTheDocument();
   expect(screen.queryByRole('button', {name: /NF-TEST123/})).not.toBeInTheDocument();
   view.rerender(<NetflixStore productType="netflix" onBalanceChanged={vi.fn()} />);
   await screen.findByRole('button', {name: /NF-TEST123/});
   expect(screen.queryByRole('button', {name: /LK-HISTORY/})).not.toBeInTheDocument();
-  expect(screen.getByText('Trang 1/2 · 35 đơn')).toBeInTheDocument();
+  expect(screen.getByText('Trang 1/7 · 35 đơn')).toBeInTheDocument();
 });
 
 it('resets pagination and ignores the previous product response arriving late', async () => {
@@ -86,12 +86,12 @@ it('resets pagination and ignores the previous product response arriving late', 
   vi.mocked(api.fetchNetflixOrders).mockImplementation((_limit, offset, kind) =>
     kind === 'locket' ? Promise.resolve(history([goldOrder], 1)) : offset ? slow.promise : Promise.resolve(history([order], 35)));
   const view = render(<NetflixStore productType="netflix" onBalanceChanged={vi.fn()} />);
-  await screen.findByText('Trang 1/2 · 35 đơn');
+  await screen.findByText('Trang 1/7 · 35 đơn');
   fireEvent.click(screen.getByRole('button', {name: 'Trang sau'}));
-  await waitFor(() => expect(api.fetchNetflixOrders).toHaveBeenCalledWith(30, 30, 'netflix'));
+  await waitFor(() => expect(api.fetchNetflixOrders).toHaveBeenCalledWith(5, 5, 'netflix'));
   view.rerender(<NetflixStore productType="locket" onBalanceChanged={vi.fn()} />);
   await screen.findByRole('button', {name: /LK-ONLY/});
-  expect(api.fetchNetflixOrders).toHaveBeenCalledWith(30, 0, 'locket');
+  expect(api.fetchNetflixOrders).toHaveBeenCalledWith(5, 0, 'locket');
   await act(async () => slow.resolve(history([{...order, order_code: 'NF-STALE'}], 35)));
   expect(screen.queryByRole('button', {name: /NF-STALE/})).not.toBeInTheDocument();
   expect(screen.getByText('Trang 1/1 · 1 đơn')).toBeInTheDocument();

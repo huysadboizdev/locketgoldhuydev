@@ -11,13 +11,32 @@ const pro={id:9,name:'Pro do admin nhập',slug:'fixture',duration_days:47,price
 const show=(plan=pro,blocked=false)=>{const select=vi.fn();render(<OverlayProvider><PlanCatalog plans={[plan]} isLoading={false} onSelectPlan={select}
   keyCatalog={blocked?{products:[],busyPlan:null,disabled:true,enabled:true,onBuy:vi.fn()} as any:undefined}/></OverlayProvider>);return select;};
 afterEach(cleanup);
-it('shows all real Pro benefits and local app icons without hiding them behind a count',()=>{
-  show();const card=screen.getByRole('button',{name:/Xem chi tiết gói Pro do admin nhập/});
+it('keeps all real Pro benefits and local app icons available in the card',()=>{
+  show();const card=screen.getByRole('button',{name:/Xem chi tiết gói Pro do admin nhập/}).closest('article')!;
   for(const feature of features.filter(line=>line!=='Quà tặng kèm theo'))expect(within(card).getByText(feature)).toBeInTheDocument();
   for(const name of ['Spotify','YouTube','SoundCloud','Wink'])expect(within(card).getByRole('img',{name})).toBeInTheDocument();
   expect(within(card).getByText('123.000 VNĐ')).toBeInTheDocument();expect(within(card).getByText('47 ngày')).toBeInTheDocument();
   expect(within(card).queryByText(/quyền lợi khác/)).not.toBeInTheDocument();
   expect(within(card).getByText('Nâng cấp ngay')).toBeInTheDocument();
+});
+it('expands and collapses all card benefits without opening purchase details',()=>{
+  const select=show();
+  const toggle=screen.getByRole('button',{name:/Xem quyền lợi và quà tặng/});
+  expect(toggle).toHaveAttribute('aria-expanded','false');
+  const content=document.getElementById(toggle.getAttribute('aria-controls')!);
+  expect(content).not.toBeNull();
+  fireEvent.keyDown(toggle,{key:'Enter'});
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded','true');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  for(const feature of features.filter(line=>line!=='Quà tặng kèm theo'))expect(within(content!).getByText(feature)).toBeInTheDocument();
+  fireEvent.keyDown(toggle,{key:' '});
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded','false');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:/Xem chi tiết gói Pro do admin nhập/}));
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
 it('does not invent gifts, free pricing or popularity for an empty admin plan',()=>{
   show({...pro,features:[],is_popular:0});

@@ -59,7 +59,7 @@ async function ready() {
 
 it('keeps the trial card compact and checks availability only after opening its details', async () => {
   show();
-  const card = screen.getByRole('button', {name: /Xem chi tiết gói Dùng thử Pro/});
+  const card = screen.getByRole('button', {name: /Xem chi tiết gói Dùng thử Pro/}).closest('article')!;
   expect(within(card).getByText('5.000 VNĐ')).toBeInTheDocument();
   expect(within(card).getByText('hoặc 5 Coin')).toBeInTheDocument();
   expect(within(card).getByText('Dùng thử ngay')).toBeInTheDocument();

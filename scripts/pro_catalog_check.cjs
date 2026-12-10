@@ -58,12 +58,14 @@ if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách 
         await assertProOnly();assert(new URL(page.url()).searchParams.get('service')==='pro');
       }
       if(stress)await page.addStyleTag({content:':root{font-size:200%!important}'});
-      assert.equal(await cards.count(),3);assert.equal(await page.getByRole('img',{name:'Spotify',exact:true}).count(),3);
+      assert.equal(await cards.count(),3);assert.equal(await page.getByRole('img',{name:'Spotify',exact:true,includeHidden:true}).count(),3);
       assert.equal(await page.getByText('Phổ biến nhất',{exact:true}).count(),allPopular?3:1);
       for(const width of widths) {
         await page.setViewportSize({width,height:viewportHeights[width]||960});
         for(const theme of ['light','dark']) {
+          if(width<768)await page.getByRole('button',{name:'Thêm',exact:true}).click();
           const toggle=page.getByRole('switch');if((await toggle.getAttribute('aria-checked'))!==String(theme==='dark'))await toggle.click();
+          if(width<768)await page.getByRole('button',{name:'Đóng menu',exact:true}).click();
           await page.evaluate(()=>window.scrollTo(0,0));
           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           if(width>=1200&&!stress){const rows=await cards.evaluateAll(elements=>elements.map(el=>({top:el.getBoundingClientRect().top,price:el.querySelector('.pro-plan-price').getBoundingClientRect().top})));for(const card of rows)assert(rows.filter(other=>Math.abs(other.top-card.top)<1).every(other=>Math.abs(other.price-card.price)<1),'Featured badge must not shift price rows');}
@@ -84,7 +86,7 @@ if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách 
               console.error(await page.evaluate(()=>({viewport:{innerWidth,innerHeight,visualHeight:visualViewport?.height,visualOffset:visualViewport?.offsetTop},elements:[document.querySelector('header'),document.querySelector('nav[aria-label="Thanh điều hướng di động"]'),document.querySelectorAll('.pro-plan-cta')[1]].map(el=>{const r=el.getBoundingClientRect();return{tag:el.tagName,top:r.top,bottom:r.bottom,height:r.height};})})));
               await page.screenshot({path:path.join(output,'touch-failure.png'),scale:'css'});throw error;
             }
-          }else await cards.nth(1).press('Enter');
+          }else await cards.nth(1).locator('.pro-plan-cta').press('Enter');
           const modal=page.getByRole('dialog');await modal.waitFor();
           const dismiss=await modal.getByRole('button',{name:'Đóng cửa sổ chi tiết gói',exact:true}).evaluate(el=>{const r=el.getBoundingClientRect();return{top:r.top,bottom:r.bottom,height:innerHeight,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};});
           assert(dismiss.top>=0&&dismiss.bottom<=dismiss.height+1&&dismiss.hit,'Close action must remain visible with long content: '+JSON.stringify(dismiss));

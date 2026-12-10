@@ -32,6 +32,7 @@ const user={id:71,username:'fixture',display_name:'Theme fixture',role:'user',em
         await page.goto(base+route);const button=page.getByRole('switch');try{await button.waitFor();}catch(error){console.error({url:page.url(),body:(await page.locator('body').innerText()).slice(0,1300),errors});throw error;}
         for(const width of widths) {
           await page.setViewportSize({width,height:900});
+          if(route==='/dashboard'&&width<768)await page.getByRole('button',{name:'Thêm',exact:true}).click();
           for(const theme of ['light','dark']) {
             if((await button.getAttribute('aria-checked'))!==String(theme==='dark'))await button.click();
             await page.mouse.move(0,890);await page.waitForTimeout(220);
@@ -42,6 +43,7 @@ const user={id:71,username:'fixture',display_name:'Theme fixture',role:'user',em
             assert(Math.abs(before.w-before.h)<.6&&before.w>=44&&Math.abs(before.dx)<.6&&Math.abs(before.dy)<.6,'Icon/button is not square/centered: '+JSON.stringify(before));
             await page.screenshot({path:path.join(output,`${engine}-${route==='/'?'home':'dashboard'}-${width}-${theme}.png`)});
           }
+          if(route==='/dashboard'&&width<768)await page.getByRole('button',{name:'Đóng menu',exact:true}).click();
         }
       }
       await context.close();

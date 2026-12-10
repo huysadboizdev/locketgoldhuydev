@@ -1,5 +1,5 @@
 import React from 'react';
-import {act, cleanup, render, screen} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {ActivationOrderDetails} from '../pages/dashboard/ActivationOrderDetails';
 import {OverlayProvider} from '../context/OverlayContext';
@@ -26,7 +26,12 @@ it.each(['paid','processing','completed'] as const)('explains admin link deliver
   expect(screen.getByRole('heading',{name:'Cài đặt hồ sơ cấu hình'})).toBeInTheDocument();
   expect(screen.getByRole('heading',{name:'Bật tin cậy chứng chỉ'})).toBeInTheDocument();
   expect(screen.getByRole('heading',{name:'Xóa app Locket rồi tải lại'})).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Mở link admin cấp bằng Safari'})).toHaveAttribute('aria-expanded','true');
+  fireEvent.click(screen.getByRole('button',{name:'Bật tin cậy chứng chỉ'}));
   expect(screen.getByText('Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Mở link admin cấp bằng Safari'})).toHaveAttribute('aria-expanded','false');
+  fireEvent.click(screen.getByRole('button',{name:'Xóa app Locket rồi tải lại'}));
+  expect(screen.getByText(/chắc chắn bạn đăng nhập lại được tài khoản trước khi xóa/)).toBeVisible();
   expect(screen.queryByRole('link',{name:/Tải Cấu Hình DNS/i})).not.toBeInTheDocument();
 });
 it.each(['awaiting_payment','cancelled','refunded','failed'] as const)('does not offer installation for %s Pro', async status => {

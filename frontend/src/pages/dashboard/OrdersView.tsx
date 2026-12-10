@@ -7,9 +7,9 @@ import {ModalPortal} from '../../components/common/ModalPortal';
 import {useLiveRefresh} from '../../hooks/useLiveRefresh';
 import {ActivationOrderDetails} from './ActivationOrderDetails';
 import {NetflixStore} from './NetflixStore';
+import {HistoryPagination, type HistoryPageSize} from '../../components/common/HistoryPagination';
 
 const noop = () => undefined;
-const PAGE_SIZE = 20;
 const identity = (entry: OrderHistoryEntry) => `${entry.source}:${entry.order.id}`;
 const orderCode = (entry: OrderHistoryEntry) => entry.source === 'key' ? entry.order.order_code : `#${entry.order.id}`;
 const serviceName = (entry: OrderHistoryEntry) => entry.service === 'netflix' ? 'Netflix'
@@ -26,6 +26,7 @@ const amount = (entry: OrderHistoryEntry) => entry.source === 'activation' && en
 export const OrdersView: React.FC<{onBalanceChanged?: () => void}> = ({onBalanceChanged = noop}) => {
   const [filter, setFilter] = useState<OrderHistoryFilter>('all');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<HistoryPageSize>(5);
   const [items, setItems] = useState<OrderHistoryEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -34,8 +35,8 @@ export const OrdersView: React.FC<{onBalanceChanged?: () => void}> = ({onBalance
   const [detailError, setDetailError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
   const request = useRef(0);
-  const criteria = useRef({filter, page});
-  criteria.current = {filter, page};
+  const criteria = useRef({filter, page, pageSize});
+  criteria.current = {filter, page, pageSize};
   const balanceCallback = useRef(onBalanceChanged);
   balanceCallback.current = onBalanceChanged;
   const knownStatuses = useRef<Record<string, string>>({});
@@ -44,14 +45,14 @@ export const OrdersView: React.FC<{onBalanceChanged?: () => void}> = ({onBalance
     const generation = ++request.current;
     if (!silent) setLoading(true);
     try {
-      const result = await fetchOrderHistory(PAGE_SIZE, page * PAGE_SIZE, filter);
-      if (generation !== request.current || criteria.current.filter !== filter || criteria.current.page !== page) return;
+      const result = await fetchOrderHistory(pageSize, page * pageSize, filter);
+      if (generation !== request.current || criteria.current.filter !== filter || criteria.current.page !== page || criteria.current.pageSize !== pageSize) return;
       if (!result.success) throw new Error('history unavailable');
       setItems(result.items);
       setTotal(result.pagination.total);
       setError('');
-      const lastPage = Math.max(0, Math.ceil(result.pagination.total / PAGE_SIZE) - 1);
-      if (page > lastPage) setPage(lastPage);
+      const lastPage = Math.max(0, Math.ceil(result.pagination.total / pageSize) - 1);
+      if (page > lastPage) {setItems([]); setPage(lastPage);}
       if (result.items.some((item) => item.order.status === 'refunded' && knownStatuses.current[identity(item)] !== 'refunded')) balanceCallback.current();
       result.items.forEach((item) => {knownStatuses.current[identity(item)] = item.order.status;});
       setSelected((current) => {
@@ -64,7 +65,7 @@ export const OrdersView: React.FC<{onBalanceChanged?: () => void}> = ({onBalance
     } finally {
       if (generation === request.current) setLoading(false);
     }
-  }, [filter, page]);
+  }, [filter, page, pageSize]);
 
   useEffect(() => {
     void loadHistory();
@@ -90,47 +91,50 @@ export const OrdersView: React.FC<{onBalanceChanged?: () => void}> = ({onBalance
     setFilter(value); setPage(0); setItems([]); setTotal(0); setLoading(true); setSelected(null); setDetailError('');
   };
   const refresh = () => setRefreshVersion((version) => version + 1);
+  const changePage = (next: number) => {
+    request.current++;
+    setItems([]); setLoading(true); setError(''); setPage(next);
+  };
+  const changePageSize = (size: HistoryPageSize) => {
+    if (size === pageSize) return;
+    request.current++;
+    setItems([]); setLoading(true); setError(''); setPage(0); setPageSize(size);
+  };
 
   return <div className="space-y-5">
     <div className="flex items-start justify-between gap-3">
       <div><h2 className="text-lg font-bold text-zinc-900 dark:text-white">Lịch sử đơn hàng</h2>
         <p className="mt-1 text-xs text-zinc-500">Theo dõi đơn Netflix, Locket Gold và Pro; mở chi tiết để thanh toán, nhận key hoặc xem hướng dẫn.</p></div>
-      <button type="button" onClick={refresh} className="flex min-h-10 shrink-0 items-center gap-1.5 text-xs text-zinc-500"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Làm mới</button>
+      <button type="button" onClick={refresh} className="flex min-h-11 shrink-0 items-center gap-1.5 text-xs text-zinc-500"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Làm mới</button>
     </div>
     <div className="flex flex-wrap gap-2" aria-label="Loại đơn hàng">
       {([['all', 'Tất cả'], ['locket', 'Locket Gold'], ['netflix', 'Netflix']] as const).map(([value, label]) =>
-        <button key={value} type="button" aria-pressed={filter === value} onClick={() => changeFilter(value)} className={`seasonal-tab rounded-full px-4 py-2 text-xs font-bold ${filter === value ? 'bg-emerald-600 text-white' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>{label}</button>)}
+        <button key={value} type="button" aria-pressed={filter === value} onClick={() => changeFilter(value)} className={`seasonal-tab min-h-11 rounded-full px-4 py-2 text-xs font-bold ${filter === value ? 'bg-emerald-600 text-white' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>{label}</button>)}
     </div>
     {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
     <div className="overflow-x-auto rounded-3xl border border-zinc-200 dark:border-zinc-800">
-      <table aria-label="Danh sách đơn hàng" className="w-full text-left text-xs">
-        <thead className="bg-zinc-50 text-zinc-500 dark:bg-zinc-950/50"><tr>
+      <table aria-label="Danh sách đơn hàng" className="block w-full text-left text-xs md:table">
+        <thead className="hidden bg-zinc-50 text-zinc-500 dark:bg-zinc-950/50 md:table-header-group"><tr>
           {['Mã đơn', 'Dịch vụ', 'Gói dịch vụ', 'Thanh toán', 'Trạng thái', 'Ngày tạo', 'Thao tác'].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3">{label}</th>)}
         </tr></thead>
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+        <tbody className="block divide-y divide-zinc-100 dark:divide-zinc-800 md:table-row-group">
           {loading ? <tr><td colSpan={7} className="px-4 py-10 text-center text-zinc-500"><LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />Đang tải đơn...</td></tr>
             : items.length === 0 ? <tr><td colSpan={7} className="px-4 py-10 text-center text-zinc-500">Chưa có đơn hàng.</td></tr>
-            : items.map((item) => <tr key={identity(item)} className="hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50">
-              <td className="whitespace-nowrap px-4 py-4 font-mono text-[11px] font-semibold">{orderCode(item)}</td>
-              <td className="px-4 py-4 font-semibold">{serviceName(item)}</td>
-              <td className="min-w-44 px-4 py-4"><span className="font-bold">{item.order.plan_name_snapshot}</span>
-                <span className="mt-1 block text-[11px] text-zinc-500">{item.source === 'activation' ? `${item.order.duration_days_snapshot} ngày · ${formatAccount(item.order)}`
+            : items.map((item) => <tr key={identity(item)} className="grid grid-cols-2 items-start gap-x-3 gap-y-2 p-4 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 md:table-row md:p-0">
+              <td className="min-w-0 break-all font-mono text-[11px] font-semibold text-zinc-500 md:whitespace-nowrap md:px-4 md:py-4">{orderCode(item)}</td>
+              <td className="text-right font-semibold text-emerald-700 dark:text-emerald-400 md:px-4 md:py-4 md:text-left">{serviceName(item)}</td>
+              <td className="col-span-2 min-w-0 md:min-w-44 md:px-4 md:py-4"><span className="text-sm font-bold md:text-xs">{item.order.plan_name_snapshot}</span>
+                <span className="mt-1 block break-words text-[11px] text-zinc-500">{item.source === 'activation' ? `${item.order.duration_days_snapshot} ngày · ${formatAccount(item.order)}`
                   : item.order.duration_days_snapshot != null ? `${item.order.duration_days_snapshot} ngày` : `${item.order.months_snapshot} tháng`}</span></td>
-              <td className="whitespace-nowrap px-4 py-4">{amount(item)}</td>
-              <td className="whitespace-nowrap px-4 py-4 font-semibold">{status(item)}</td>
-              <td className="whitespace-nowrap px-4 py-4 text-[11px] text-zinc-500">{new Date(item.order.created_at * 1000).toLocaleString('vi-VN')}</td>
-              <td className="px-4 py-4"><button type="button" aria-label={`Xem đơn ${orderCode(item)}`} onClick={() => {setSelected(item); setDetailError('');}} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-200 px-3 text-xs font-semibold dark:border-zinc-700"><Eye className="h-3.5 w-3.5" />Xem</button></td>
+              <td className="pt-1 font-semibold md:whitespace-nowrap md:px-4 md:py-4">{amount(item)}</td>
+              <td className="pt-1 text-right font-semibold md:whitespace-nowrap md:px-4 md:py-4 md:text-left">{status(item)}</td>
+              <td className="self-center text-[11px] text-zinc-500 md:whitespace-nowrap md:px-4 md:py-4">{new Date(item.order.created_at * 1000).toLocaleString('vi-VN')}</td>
+              <td className="text-right md:px-4 md:py-4 md:text-left"><button type="button" aria-label={`Xem đơn ${orderCode(item)}`} onClick={() => {setSelected(item); setDetailError('');}} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-zinc-200 px-3 text-xs font-semibold dark:border-zinc-700"><Eye className="h-3.5 w-3.5" />Xem</button></td>
             </tr>)}
         </tbody>
       </table>
     </div>
-    <nav aria-label="Phân trang đơn hàng" className="flex items-center justify-between gap-3 text-xs">
-      <span>Trang {page + 1}/{Math.max(1, Math.ceil(total / PAGE_SIZE))} · {total} đơn</span>
-      <div className="flex gap-2">
-        <button type="button" disabled={loading || page === 0} onClick={() => {request.current++; setLoading(true); setPage((current) => current - 1);}} className="rounded-xl border px-3 py-2 disabled:opacity-40">Trang trước</button>
-        <button type="button" disabled={loading || (page + 1) * PAGE_SIZE >= total} onClick={() => {request.current++; setLoading(true); setPage((current) => current + 1);}} className="rounded-xl border px-3 py-2 disabled:opacity-40">Trang sau</button>
-      </div>
-    </nav>
+    <HistoryPagination label="Phân trang đơn hàng" page={page} pageSize={pageSize} total={total} loading={loading} onPageChange={changePage} onPageSizeChange={changePageSize} />
     {selected?.source === 'activation' && <ActivationOrderDetails key={selectedIdentity} selectedOrder={selected.order} onClose={() => setSelected(null)} error={detailError} onRefresh={refresh} />}
     {selected?.source === 'key' && <ModalPortal isOpen onClose={() => setSelected(null)} ariaLabel={`Chi tiết đơn ${selected.order.order_code}`} className="max-w-2xl !rounded-3xl">
       <div className="space-y-4 p-5"><button type="button" onClick={refresh} className="flex items-center gap-2 text-xs font-bold text-zinc-500"><RefreshCw className="h-4 w-4" />Làm mới chi tiết</button>

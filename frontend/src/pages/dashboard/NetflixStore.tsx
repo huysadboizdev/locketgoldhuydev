@@ -11,6 +11,7 @@ import {useSeasonalCheckoutLock} from '../../features/seasonal/SeasonalProvider'
 import {PurchaseReviewDialog} from '../../features/checkoutReview/PurchaseReviewDialog';
 import type {PurchaseExecution} from '../../features/checkoutReview/types';
 import {useGuideAnchor, useGuideProgress} from '../../features/purchaseGuide/PurchaseGuideProvider';
+import {HistoryPagination, type HistoryPageSize} from '../../components/common/HistoryPagination';
 
 interface Props {
   onBalanceChanged: () => void;
@@ -32,7 +33,6 @@ const statusLabel: Record<string, string> = {
   failed: 'Giao key thất bại', awaiting_reconciliation: 'Đang đối soát', refund_pending: 'Chờ hoàn tiền', refunded: 'Đã hoàn tiền', cancelled: 'Đã hủy',
 };
 const newIdempotencyKey = () => globalThis.crypto?.randomUUID?.() ?? `web_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
-const PAGE_SIZE = 30;
 type PurchaseAttempt = {product: NetflixProduct; method: 'coin' | 'qr'; key: string; reviewToken: string};
 const orderProduct = (order: NetflixOrder): KeyProductType => order.product_type || 'netflix';
 const inSection = (order: NetflixOrder, productType?: KeyProductType) => !productType || orderProduct(order) === productType;
@@ -53,6 +53,7 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<HistoryPageSize>(5);
   const [total, setTotal] = useState(0);
   const [historyScope, setHistoryScope] = useState(productType);
   const [paymentScope, setPaymentScope] = useState<KeyProductType>('netflix');
@@ -62,13 +63,17 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
   const balanceCallback = useRef(onBalanceChanged);
   balanceCallback.current = onBalanceChanged;
   const pageRef = useRef(0);
+  const pageSizeRef = useRef<HistoryPageSize>(5);
   const historyGeneration = useRef(0);
   const selectionGeneration = useRef(0);
   const detailRequest = useRef(0);
   const selectedId = useRef<number | null>(null);
   const paymentRef = useRef<NetflixPayment | null>(null);
+  const paymentRevision = useRef(0);
   const paymentOrderId = useRef<number | null>(null);
   const restorePayment = useRef(true);
+  const paymentRecoveryGeneration = useRef(0);
+  const paymentRecoveryPending = useRef(false);
   const attemptRef = useRef<PurchaseAttempt | null>(null);
   const purchaseInFlight = useRef(false);
   const productTypeRef = useRef(productType);
@@ -86,6 +91,7 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
   const paymentScopeRef = useRef<KeyProductType>('netflix');
 
   const trackPayment = useCallback((next: NetflixPayment | null, orderId: number | null = null, kind: KeyProductType = 'netflix') => {
+    paymentRevision.current++;
     paymentRef.current = next;
     paymentOrderId.current = next ? orderId : null;
     paymentScopeRef.current = kind;
@@ -94,10 +100,26 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
   }, []);
 
   const changePage = (next: number) => {
+    paymentRecoveryGeneration.current++;
+    if (paymentRecoveryPending.current) {restorePayment.current = true; paymentRecoveryPending.current = false;}
     pageRef.current = next;
     historyGeneration.current++;
     setLoading(true);
+    setOrders([]);
     setPage(next);
+  };
+
+  const changePageSize = (size: HistoryPageSize) => {
+    if (size === pageSizeRef.current) return;
+    paymentRecoveryGeneration.current++;
+    if (paymentRecoveryPending.current) {restorePayment.current = true; paymentRecoveryPending.current = false;}
+    pageSizeRef.current = size;
+    pageRef.current = 0;
+    historyGeneration.current++;
+    setOrders([]);
+    setLoading(true);
+    setPage(0);
+    setPageSize(size);
   };
 
   const refresh = useCallback(async () => {
@@ -105,12 +127,13 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
     const requestedProductType = productType;
     if (requestedProductType !== productTypeRef.current) return;
     const requestedPage = pageRef.current;
+    const requestedPageSize = pageSizeRef.current;
     const generation = ++historyGeneration.current;
     const [catalog, history] = await Promise.all([historyOnly ? Promise.resolve(null) : fetchNetflixProducts(), requestedProductType
-      ? fetchNetflixOrders(PAGE_SIZE, requestedPage * PAGE_SIZE, requestedProductType)
-      : fetchNetflixOrders(PAGE_SIZE, requestedPage * PAGE_SIZE)]);
+      ? fetchNetflixOrders(requestedPageSize, requestedPage * requestedPageSize, requestedProductType)
+      : fetchNetflixOrders(requestedPageSize, requestedPage * requestedPageSize)]);
     if (generation !== historyGeneration.current || requestedPage !== pageRef.current
-      || requestedProductType !== productTypeRef.current) return;
+      || requestedPageSize !== pageSizeRef.current || requestedProductType !== productTypeRef.current) return;
     const scopedOrders = history.items.filter((order) => inSection(order, requestedProductType));
     if (catalog) {
       setProducts(catalog.data.products);
@@ -119,8 +142,9 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
     setOrders(scopedOrders);
     setHistoryScope(requestedProductType);
     setTotal(history.total);
-    const lastPage = Math.max(0, Math.ceil(history.total / PAGE_SIZE) - 1);
+    const lastPage = Math.max(0, Math.ceil(history.total / requestedPageSize) - 1);
     if (requestedPage > lastPage) {
+      setOrders([]);
       pageRef.current = lastPage;
       setPage(lastPage);
     }
@@ -128,11 +152,31 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
       && knownStatuses.current[order.id] !== 'refunded');
     if (refundedBalance) balanceCallback.current();
     Object.assign(knownStatuses.current, Object.fromEntries(history.items.map((order) => [order.id, order.status])));
-    if (restorePayment.current && requestedPage === 0) {
+    if (restorePayment.current && requestedPage === 0 && !historyOnly) {
       restorePayment.current = false;
       const pending = scopedOrders.find((order) => activePayment(order));
       if (pending && (!paymentRef.current || (requestedProductType && paymentScopeRef.current !== requestedProductType))) {
         trackPayment(activePayment(pending), pending.id, orderProduct(pending));
+      } else if (!pending && history.total > requestedPageSize && (!paymentRef.current || (requestedProductType && paymentScopeRef.current !== requestedProductType))) {
+        // Keep the original 30-order recovery window independent of visible rows.
+        const recoveryGeneration = ++paymentRecoveryGeneration.current;
+        const revision = paymentRevision.current;
+        const selection = selectionGeneration.current;
+        paymentRecoveryPending.current = true;
+        const recovery = requestedProductType ? fetchNetflixOrders(30, 0, requestedProductType) : fetchNetflixOrders(30, 0);
+        void recovery.then((result) => {
+          if (recoveryGeneration !== paymentRecoveryGeneration.current || requestedProductType !== productTypeRef.current
+            || requestedPageSize !== pageSizeRef.current || pageRef.current !== 0) return;
+          paymentRecoveryPending.current = false;
+          if (revision !== paymentRevision.current || selection !== selectionGeneration.current) return;
+          const recovered = result.items.find((order) => inSection(order, requestedProductType) && activePayment(order));
+          if (recovered) trackPayment(activePayment(recovered), recovered.id, orderProduct(recovered));
+        }).catch(() => {
+          if (recoveryGeneration === paymentRecoveryGeneration.current) {
+            paymentRecoveryPending.current = false;
+            restorePayment.current = true;
+          }
+        });
       }
     }
     const tracked = history.items.find((order) => order.id === paymentOrderId.current);
@@ -142,6 +186,8 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
   useEffect(() => {
     if (previousProductType.current === productType) return;
     previousProductType.current = productType;
+    paymentRecoveryGeneration.current++;
+    paymentRecoveryPending.current = false;
     historyGeneration.current++;
     pageRef.current = 0;
     setPage(0);
@@ -162,8 +208,13 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
     let cancelled = false;
     void refresh().catch(() => {if (!cancelled) setError(historyOnly ? 'Không tải được lịch sử đơn key. Vui lòng thử làm mới.' : 'Không tải được cửa hàng key. Vui lòng tải lại sau.');})
       .finally(() => {if (!cancelled) setLoading(false);});
-    return () => {cancelled = true; historyGeneration.current++;};
-  }, [page, refresh, refreshVersion, historyOnly]);
+    return () => {
+      cancelled = true;
+      historyGeneration.current++;
+      paymentRecoveryGeneration.current++;
+      if (paymentRecoveryPending.current) {restorePayment.current = true; paymentRecoveryPending.current = false;}
+    };
+  }, [page, pageSize, refresh, refreshVersion, historyOnly]);
 
   useLiveRefresh(() => refresh(), 8_000, historyOnly && !detailOnly);
 
@@ -404,8 +455,13 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
   const reload = () => {
     setLoading(true);
     const id = selectedId.current;
+    const requestedPage = pageRef.current;
+    const requestedSize = pageSizeRef.current;
+    const requestedType = productTypeRef.current;
+    const isCurrentHistory = () => requestedPage === pageRef.current && requestedSize === pageSizeRef.current && requestedType === productTypeRef.current;
     void Promise.all([refresh(), id ? loadSelected(id, selectionGeneration.current) : Promise.resolve()])
-      .catch(() => setError('Không thể tải lại danh mục.')).finally(() => setLoading(false));
+      .catch(() => {if (isCurrentHistory()) setError('Không thể tải lại danh mục.');})
+      .finally(() => {if (isCurrentHistory()) setLoading(false);});
   };
 
   return <div className="space-y-6">
@@ -480,10 +536,7 @@ export const NetflixStore: React.FC<Props> = ({ onBalanceChanged, productType, e
       {loading ? <p className="py-4 text-sm text-zinc-500">Đang tải lịch sử đơn...</p> : visibleOrders.length === 0 ? <p className="rounded-2xl bg-zinc-100/70 p-4 text-sm text-zinc-500 dark:bg-zinc-900">{productType ? `Chưa có đơn ${sectionName}.` : 'Đơn mua key sẽ hiển thị ở đây.'}</p> : <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800">
         {visibleOrders.map((order) => <button key={order.id} type="button" onClick={() => void openOrder(order)} className="flex w-full items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3 text-left last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/70"><span className="min-w-0"><span className="block truncate text-sm font-bold">{order.plan_name_snapshot}</span><span className="mt-1 block text-[11px] text-zinc-500">{order.order_code} · {new Date(order.created_at * 1000).toLocaleString('vi-VN')}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-bold">{statusLabel[order.status]}</span><span className="text-[11px] text-zinc-500">{money(order.amount_vnd)}</span></span></button>)}
       </div>}
-      <nav aria-label="Phân trang đơn key" className="flex items-center justify-between gap-3 text-xs">
-        <span>Trang {visiblePage + 1}/{Math.max(1, Math.ceil(visibleTotal / PAGE_SIZE))} · {visibleTotal} đơn</span>
-        <div className="flex gap-2"><button type="button" aria-label="Trang trước" disabled={visiblePage === 0} onClick={() => changePage(visiblePage - 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">Trang trước</button><button type="button" aria-label="Trang sau" disabled={(visiblePage + 1) * PAGE_SIZE >= visibleTotal} onClick={() => changePage(visiblePage + 1)} className="rounded-lg border px-3 py-2 disabled:opacity-40">Trang sau</button></div>
-      </nav>
+      <HistoryPagination label="Phân trang đơn key" page={visiblePage} pageSize={pageSize} total={visibleTotal} loading={loading} onPageChange={changePage} onPageSizeChange={changePageSize} />
     </section>)}
   </div>;
 };

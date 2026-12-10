@@ -37,7 +37,7 @@ it('shows ordinary Locket alongside Pro in the same grid and filters locally', a
   const title = await screen.findByRole('heading', {name: gold.name});
   const card = title.closest('article')!;
   const manual = screen.getByRole('button', {name: /Xem chi tiết gói Pro admin supplied/});
-  expect(card.parentElement).toBe(manual.parentElement);
+  expect(card.parentElement).toBe(manual.closest('article')!.parentElement);
   expect(within(card).getByText('247.000 ₫')).toBeInTheDocument();
   expect(within(card).getByText('Còn 23')).toBeInTheDocument();
   expect(screen.queryByRole('heading', {name: product.name})).not.toBeInTheDocument();
@@ -50,7 +50,7 @@ it('shows ordinary Locket alongside Pro in the same grid and filters locally', a
   expect(screen.getByText(pro.name)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', {name: 'Tất cả'}));
   expect(screen.getByRole('heading', {name: gold.name})).toBeInTheDocument();
-  expect(api.fetchNetflixOrders).toHaveBeenCalledWith(30, 0, 'locket');
+  expect(api.fetchNetflixOrders).toHaveBeenCalledWith(5, 0, 'locket');
 });
 
 it('opens the dedicated Pro module without a mixed catalog or Gold filters', () => {
