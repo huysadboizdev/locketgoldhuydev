@@ -294,7 +294,7 @@ Trong dashboard:
 
 ## Troubleshooting
 
-Khung Locket cần nhập danh mục và lưu PNG ngoài Git. Xem [hướng dẫn triển khai khung](../docs/locket-frame-requests.md#nhập-danh-mục-lên-máy-chủ), đặt `LOCKET_FRAMES_ROOT` trên ổ bền vững cho cả service/importer, và sao lưu thư mục này cùng SQLite.
+Khung Locket có sẵn 53 PNG trong source; backend tự nạp danh mục khi bảng đang rỗng sau deploy/restart. Xem [hướng dẫn triển khai khung](../docs/locket-frame-requests.md#cập-nhật-bộ-mặc-định-trên-máy-chủ). Ảnh nhập thêm ngoài bộ mặc định dùng `LOCKET_FRAMES_ROOT` trên ổ bền vững; sao lưu thư mục này cùng SQLite.
 
 | Triệu chứng                                           | Nguyên nhân thường gặp                                                                                               |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

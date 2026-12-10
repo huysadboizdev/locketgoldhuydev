@@ -257,7 +257,7 @@ def _photo(payload):
     sha = payload.get("frame_sha256")
     if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
         raise ValueError("invalid_frame_image")
-    path = catalog.image_path(sha)
+    path = catalog.resolve_image_path(sha)
     # Read one stable byte snapshot and send these exact verified bytes.
     with open(path, "rb") as handle:
         data = handle.read(10 * 1024 * 1024 + 1)
