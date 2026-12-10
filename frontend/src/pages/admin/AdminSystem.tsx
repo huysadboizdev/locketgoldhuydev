@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AnnouncementDialog } from '../../components/common/AnnouncementDialog';
 import { AdminSeasonal } from '../../features/seasonal/AdminSeasonal';
 import { AdminLoginNotice } from '../../features/loginNotice/AdminLoginNotice';
+import {AdminOrderActivity} from '../../features/orderActivity/AdminOrderActivity';
 import {
   Users,
   Globe,
@@ -74,7 +75,7 @@ const AVAILABLE_ICONS: { id: PopupIcon; label: string; icon: React.FC<{ classNam
 ];
 
 export const AdminSystem: React.FC = () => {
-  const [activeSubtab, setActiveSubtab] = useState<'accounts' | 'popup' | 'proxies' | 'tokens' | 'mobileconfig' | 'settings' | 'seasonal'>('accounts');
+  const [activeSubtab, setActiveSubtab] = useState<'accounts' | 'popup' | 'proxies' | 'tokens' | 'mobileconfig' | 'settings' | 'seasonal' | 'order-activity'>('accounts');
 
   // Accounts state (Account Pool & Rotator)
   const [accounts, setAccounts] = useState<AdminPoolAccount[]>([]);
@@ -403,6 +404,7 @@ export const AdminSystem: React.FC = () => {
         {[
           { id: 'accounts', label: 'Account Pool & Rotator', icon: Users },
           { id: 'popup', label: 'Popup Thông Báo', icon: Bell },
+          { id: 'order-activity', label: 'Thông báo đơn hàng cũ', icon: Bell },
           { id: 'proxies', label: 'Máy Chủ Proxy', icon: Globe },
           { id: 'tokens', label: 'Token Cache', icon: Key },
           { id: 'mobileconfig', label: 'Cấu Hình Mobileconfig', icon: Smartphone },
@@ -445,6 +447,7 @@ export const AdminSystem: React.FC = () => {
       )}
 
       {activeSubtab === 'seasonal' && <AdminSeasonal />}
+      {activeSubtab === 'order-activity' && <AdminOrderActivity />}
 
       {/* SUBTAB 1: ACCOUNTS POOL (PROTECTED - FEEDING WORKER QUEUE) */}
       {activeSubtab === 'accounts' && (

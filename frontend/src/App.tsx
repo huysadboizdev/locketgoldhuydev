@@ -14,6 +14,8 @@ import {GuideCompanion} from './features/purchaseGuide/GuideCompanion';
 import { SeasonalProvider } from './features/seasonal/SeasonalProvider';
 import {useProTrial} from './features/proTrial/useProTrial';
 import {usePurchaseGuide} from './features/purchaseGuide/PurchaseGuideProvider';
+import {OrderActivityNotifications} from './features/orderActivity/OrderActivityNotifications';
+import {InAppBrowserNotice} from './features/browserNotice/InAppBrowserNotice';
 
 const TrackOrderPage = lazy(() =>
   import('./components/track/TrackOrderPage').then((m) => ({ default: m.TrackOrderPage }))
@@ -79,7 +81,7 @@ const MaintenanceRouteWrapper: React.FC<{
 export function App() {
   const {user} = useAuth();
   const scope = user ? `user:${user.id}` as const : 'guest';
-  return <PurchaseGuideProvider key={scope} scope={scope}><AppContent/></PurchaseGuideProvider>;
+  return <InAppBrowserNotice><PurchaseGuideProvider key={scope} scope={scope}><AppContent/></PurchaseGuideProvider></InAppBrowserNotice>;
 }
 
 function AppContent() {
@@ -96,6 +98,7 @@ function AppContent() {
 
   return (
     <SeasonalProvider settings={settings?.seasonal} refresh={retry}>
+      <OrderActivityNotifications loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline}/>
       <GlobalAnnouncementPopup settings={settings} trialPromotion={trialPromotion}/>
       {settings?.login_notice?.enabled===true && <CustomerLoginNotice enabled unavailable={siteSettingsLoading || isMaintenance || isBackendOffline} trialPromotion={trialPromotion}/>}
       <GuideCompanion authenticated={!!user} loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline} suppressDashboardWelcome={settings?.login_notice?.enabled===true} trialPromotion={trialPromotion}/>

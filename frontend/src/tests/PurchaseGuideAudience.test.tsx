@@ -13,6 +13,7 @@ vi.mock('../pages/HomePage', () => ({HomePage: () => <main>Trang chủ</main>}))
 vi.mock('../pages/DashboardPage', () => ({DashboardPage: () => <main>Trang khách hàng</main>}));
 vi.mock('../pages/LoginPage', () => ({LoginPage: () => <main>Đăng nhập</main>}));
 vi.mock('../pages/RegisterPage', () => ({RegisterPage: () => <main>Đăng ký</main>}));
+vi.mock('../features/orderActivity/OrderActivityNotifications', () => ({OrderActivityNotifications: () => null}));
 vi.mock('../components/common/GlobalAnnouncementPopup', async () => {
   const {ModalPortal} = await import('../components/common/ModalPortal');
   return {GlobalAnnouncementPopup: () => popup.open ? <ModalPortal isOpen ariaLabel="Thông báo kiểm tra" onClose={() => {}}><p>Thông báo</p></ModalPortal> : null};

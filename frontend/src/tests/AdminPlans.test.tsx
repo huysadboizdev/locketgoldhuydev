@@ -103,7 +103,7 @@ describe('AdminPlans create modal', () => {
     expect(screen.getByLabelText('Luồng xử lý iOS')).toHaveValue('manual_contact');
     expect(screen.getByLabelText('Luồng xử lý Android')).toHaveValue('manual_contact');
     expect(screen.getByLabelText('Luồng xử lý iOS')).toBeDisabled();
-    expect(screen.getByText(/Admin xử lý thủ công/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin sẽ gửi cho bạn một link DNS qua Zalo\/Facebook/)).toBeInTheDocument();
   });
   it('starts Pro commercial fields blank and saves only admin supplied details', async () => {
     await openCreatePlan();
