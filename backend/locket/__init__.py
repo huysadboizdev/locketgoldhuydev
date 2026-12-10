@@ -21,7 +21,7 @@ construction time (`QueueManager(rotator, app=app)`).
 """
 
 from . import env  # Load environment variables early before other modules evaluate
-from flask import Flask
+from flask import Flask, request
 
 from . import config, db
 from .admin import bp as admin_bp
@@ -87,6 +87,8 @@ def create_app():
     app.register_blueprint(sepay_webhook_bp)
     from .checkout_review import bp as checkout_review_bp
     app.register_blueprint(checkout_review_bp)
+    from .order_activity_routes import ACTIVITY_PATHS, bp as order_activity_bp
+    app.register_blueprint(order_activity_bp)
     from .spotify import bp as spotify_bp
     app.register_blueprint(spotify_bp)
     from .netflix import bp as netflix_bp
@@ -101,6 +103,9 @@ def create_app():
     # Request reconciliation also makes deadlines visible immediately after restart.
     @app.before_request
     def reconcile_spotify_orders():
+        # Exempt activity paths even when a wrong method prevents route matching.
+        if request.path in ACTIVITY_PATHS:
+            return None
         complete_due_orders()
 
     app.spotify_completion_worker = SpotifyCompletionWorker(app)

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivationOrdersHistory } from '../pages/dashboard/ActivationOrdersHistory';
 import { OverlayProvider } from '../context/OverlayContext';
@@ -55,14 +55,21 @@ const openFirstDetail = async () => {
 };
 
 describe('OrdersView LunaKey tracking', () => {
-  it('names Pro history and shows manual status without DNS or Spotify promises', async () => {
+  it('shows confirmed Pro DNS handoff and the full install guide without automatic delivery links', async () => {
     mockOrders([makeOrder({ activation_provider_snapshot: 'manual_locket_pro',
       fulfillment_mode_snapshot: 'manual_contact', status: 'completed', contact_zalo: '0912345678' })]);
     renderOrders();
     const dialog = await openFirstDetail();
     expect(dialog).toHaveTextContent('Locket Gold Pro 4 in 1');
-    expect(dialog).toHaveTextContent('Admin đã xác nhận bàn giao');
-    expect(dialog).not.toHaveTextContent('DNS');
+    expect(dialog).toHaveTextContent('Admin đã xác nhận gửi link DNS');
+    const guide = within(dialog).getByRole('region', {name: 'Hướng dẫn cài đặt Pro'});
+    expect(guide).toHaveTextContent('Mở link DNS admin gửi bằng Safari');
+    const steps = within(guide).getByRole('list', {name: 'Bốn bước cài đặt trên iPhone'});
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(4);
+    for (const title of ['Mở link DNS admin gửi bằng Safari', 'Cài đặt hồ sơ cấu hình', 'Bật tin cậy chứng chỉ', 'Xóa app Locket rồi tải lại']) {
+      expect(within(steps).getByText(title)).toBeVisible();
+    }
+    expect(dialog).not.toHaveTextContent('legacy.nextdns.io');
     expect(dialog).not.toHaveTextContent('Spotify');
     expect(dialog.querySelector('a[download]')).toBeNull();
   });

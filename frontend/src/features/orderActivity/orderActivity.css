@@ -1,0 +1,37 @@
+.oa-viewport { position: fixed; z-index: 45; left: max(12px, env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); width: min(340px, calc(100vw - 24px)); pointer-events: none; }
+.oa-card { display: flex; align-items: flex-start; gap: 10px; position: relative; width: 100%; box-sizing: border-box; padding: 16px 46px 12px 14px; border: 1px solid #d6e7da; border-radius: 18px; background: #fff; color: #18291e; box-shadow: 0 8px 35px #14251b20; pointer-events: auto; animation: oa-appear .22s ease-out; }
+.dark .oa-card { background: #18201b; color: #e3f1e7; border-color: #354d3c; box-shadow: 0 8px 35px #0005; }
+.oa-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 11px; color: #15803d; background: #dcfce7; }
+.dark .oa-icon { color: #86efac; background: #14532d; }
+.oa-content { min-width: 0; flex: 1; }
+.oa-eyebrow { margin: 0 0 5px; font-size: 10px; line-height: 1.5; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #39754b; }
+.dark .oa-eyebrow { color: #a5d5b1; }
+.oa-description { margin: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.65; }
+.oa-date { display: flex; align-items: center; gap: 5px; margin: 7px 0 0; font-size: 10px; line-height: 1.5; opacity: .7; }
+.oa-actions { display: flex; align-items: center; flex-wrap: wrap; column-gap: 14px; margin-top: 5px; }
+.oa-actions button { min-height: 32px; font-size: 10px; font-weight: 650; cursor: pointer; }
+.oa-actions button:first-child { text-decoration: underline; text-underline-offset: 3px; }
+.oa-close { position: absolute; display: grid; place-items: center; top: 3px; right: 3px; width: 40px; height: 40px; border-radius: 12px; cursor: pointer; opacity: .65; }
+.oa-close:hover { background: #8881; opacity: 1; }
+.oa-card button:focus-visible { outline: 2px solid #22c55e; outline-offset: 2px; }
+.oa-admin { padding: 20px; border: 1px solid #3f3f46; border-radius: 20px; background: #18181bcc; color: #f4f4f5; }
+.oa-admin h3 { font-size: 16px; font-weight: 750; }
+.oa-admin .oa-help { margin: 8px 0 20px; color: #a1a1aa; font-size: 12px; line-height: 1.7; }
+.oa-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.oa-field { display: flex; min-width: 0; flex-direction: column; gap: 7px; font-size: 12px; color: #d4d4d8; }
+.oa-field input, .oa-field select { min-height: 44px; min-width: 0; padding: 9px 12px; border: 1px solid #52525b; border-radius: 11px; background: #09090b; color: #f4f4f5; }
+.oa-toggles { display: flex; flex-wrap: wrap; gap: 18px; margin: 16px 0; font-size: 12px; }
+.oa-toggles label { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.oa-toggles input { width: 17px; height: 17px; accent-color: #f59e0b; }
+.oa-admin-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.oa-admin-actions button { min-height: 44px; padding: 10px 16px; border-radius: 12px; border: 1px solid #52525b; font-size: 12px; font-weight: 650; cursor: pointer; }
+.oa-admin-actions .oa-save { background: #f59e0b; color: #18181b; border-color: #f59e0b; }
+.oa-admin button:disabled { opacity: .5; cursor: default; }
+.oa-admin button:focus-visible, .oa-admin input:focus-visible, .oa-admin select:focus-visible { outline: 2px solid #fbbf24; outline-offset: 2px; }
+.oa-preview { margin-top: 16px; max-width: 380px; }
+.oa-admin-error { color: #fda4af; margin: 12px 0; font-size: 12px; }
+.oa-admin-success { color: #86efac; margin: 12px 0; font-size: 12px; }
+@keyframes oa-appear { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@media (max-width: 767px) { .oa-viewport { bottom: calc(88px + env(safe-area-inset-bottom)); } .oa-dashboard { bottom: calc(68px + env(safe-area-inset-bottom)); } .oa-fields { grid-template-columns: minmax(0, 1fr); } .oa-admin { padding: 16px; } }
+@media (max-height: 450px) { .oa-viewport { width: min(320px, calc(100vw - 24px)); } .oa-card { padding-top: 10px; padding-bottom: 8px; } }
+@media (prefers-reduced-motion: reduce) { .oa-card { animation: none; } }

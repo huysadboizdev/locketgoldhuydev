@@ -152,9 +152,9 @@ it('keeps newer completed manual history when an older detail response arrives l
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Xem đơn #123'}));});
   vi.mocked(fetchOrderHistory).mockResolvedValue(list([{source:'activation',service:'locket',order:{...manual,status:'completed',updated_at:2}}]));
   await act(async()=>{await vi.advanceTimersByTimeAsync(8000);});
-  expect(screen.getByRole('dialog')).toHaveTextContent('Admin đã xác nhận bàn giao');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Admin đã xác nhận gửi link DNS');
   await act(async()=>slow.resolve({success:true,order:manual,queue:null}));
-  expect(screen.getByRole('dialog')).toHaveTextContent('Admin đã xác nhận bàn giao');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Admin đã xác nhận gửi link DNS');
 });
 
 
