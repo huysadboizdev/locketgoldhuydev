@@ -174,7 +174,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </p>
             )}
           </div>
-          {plan.activation_provider === 'manual_locket_pro' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{freeTrial ? 'Sau khi bạn xác nhận nhận miễn phí, Admin sẽ cấp link tải/cài đặt qua Zalo/Facebook bạn cung cấp.' : MANUAL_LOCKET_PRO_WAIT_MESSAGE}</p>}
+          {plan.activation_provider === 'manual_locket_pro' && <p className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{freeTrial ? 'Sau khi bạn xác nhận nhận miễn phí, Admin sẽ gửi link DNS qua Zalo/Facebook bạn cung cấp.' : MANUAL_LOCKET_PRO_WAIT_MESSAGE}</p>}
           {/* Price & Term Highlight Card */}
           <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] dark:bg-amber-500/[0.07] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>

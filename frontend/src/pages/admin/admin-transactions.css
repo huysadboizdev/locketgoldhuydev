@@ -1,0 +1,31 @@
+.admin-transactions-table.admin-table { min-width: 53rem; }
+.admin-transactions-table.admin-table :is(th, td) { padding: 1rem .85rem; }
+.admin-transactions-table.admin-table td { vertical-align: top; }
+.admin-transaction-primary, .admin-transaction-code, .admin-transaction-amount { display: block; font-weight: 600; color: var(--admin-ink); }
+.admin-transaction-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: .75rem; overflow-wrap: anywhere; }
+.admin-transaction-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-transaction-secondary { display: block; margin-top: .3rem; color: var(--admin-muted); font-size: .6875rem; line-height: 1.6; }
+.admin-transaction-bank { display: block; color: var(--admin-muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: .6875rem; overflow-wrap: anywhere; }
+.admin-transactions-table [data-admin-actions] { width: 11.5rem; }
+.admin-transactions-table [data-admin-actions] button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: .4rem .55rem; font-size: .6875rem; white-space: nowrap; }
+.admin-transactions-table [data-admin-actions] input { width: 100%; min-width: 0; font-size: .75rem; }
+.admin-transactions-table [data-admin-actions] > .flex { flex-wrap: wrap; }
+.admin-transactions-table [data-admin-actions] .space-y-2 > div:last-child > div:last-child { justify-content: flex-end; }
+@media (max-width: 767px) {
+  .admin-transactions-table.admin-table tbody { gap: .9rem; }
+  .admin-transactions-table.admin-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 1rem; gap: .85rem 1rem; }
+  .admin-transactions-table.admin-table td { width: auto; min-height: 0; padding: 0; border: 0; }
+  .admin-transactions-table.admin-table td::before { display: block; position: static; width: auto; margin-bottom: .3rem; font-size: .6875rem; line-height: 1.5; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .admin-transactions-table.admin-table .admin-transaction-reference { grid-column: 1 / -1; padding-bottom: .8rem; border-bottom: 1px solid var(--admin-line); }
+  .admin-transactions-table.admin-table .admin-transaction-reference::before { display: none; }
+  .admin-transactions-table .admin-transaction-code { font-size: .8125rem; }
+  .admin-transactions-table.admin-table td[data-admin-actions] { grid-column: 1 / -1; padding-top: .8rem; border-top: 1px solid var(--admin-line); }
+  .admin-transactions-table.admin-table td[data-admin-actions]::before { display: none; }
+  .admin-transactions-table.admin-table td[data-admin-actions] .flex { justify-content: flex-start; }
+  .admin-transactions-table.admin-table td[colspan] { grid-column: 1 / -1; padding: 1.25rem 0; }
+  .admin-transactions-table [data-admin-actions] input { font-size: 16px; }
+  .admin-transactions-table [data-admin-actions] button { min-height: 44px; padding-inline: .8rem; font-size: .75rem; }
+}
+@media (max-width: 359px) {
+  .admin-transactions-table.admin-table tbody tr { grid-template-columns: minmax(0, 1fr); }
+}

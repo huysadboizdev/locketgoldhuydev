@@ -177,8 +177,7 @@ describe('ActivationWizard LunaKey behavior', () => {
     expect(mockedLookup).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Tiếp tục.*liên hệ/ }));
     expect(screen.getByLabelText(/Số điện thoại Zalo/)).toBeInTheDocument();
-    expect(screen.getByText(/Admin xử lý thủ công/)).toBeInTheDocument();
-    expect(screen.queryByText(/gửi DNS/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Admin sẽ gửi cho bạn một link DNS qua Zalo\/Facebook/)).toBeInTheDocument();
     expect(screen.queryByText('legacy.nextdns.io')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tiếp tục thanh toán/ })).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/), { target: { value: zalo } });
@@ -189,8 +188,8 @@ describe('ActivationWizard LunaKey behavior', () => {
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận thanh toán ngay/ }));
     fireEvent.click(await screen.findByRole('button', {name: /^Xác nhận mua ·/}));
     expect(await screen.findByText('Đã gửi đơn tới Admin!')).toBeInTheDocument();
-    expect(screen.getByText(/Admin xử lý thủ công và cấp link tải\/cài đặt qua Zalo\/Facebook/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', {name:'Hướng dẫn cài đặt Locket Gold Pro trên iPhone'})).toBeInTheDocument();
+    expect(screen.getByText(/Admin sẽ gửi cho bạn một link DNS qua Zalo\/Facebook/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', {name:'Hướng dẫn cài DNS Locket Gold Pro trên iPhone'})).toBeInTheDocument();
     expect(screen.getByRole('heading', {name:'Xóa app Locket rồi tải lại'})).toBeInTheDocument();
     expect(mockedPurchaseCoin).toHaveBeenCalledWith(expect.objectContaining({ plan_id: 99,
       username: 'photo.user', contact_zalo: zalo, contact_facebook: facebook, lookup_token: undefined }));

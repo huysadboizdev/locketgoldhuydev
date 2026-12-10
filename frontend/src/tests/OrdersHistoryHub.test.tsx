@@ -52,22 +52,22 @@ it('filters the unified query and resets global pagination locally', async () =>
   renderHub();
   await screen.findByText('Manual Pro history');
   fireEvent.click(screen.getByRole('button', {name:'Netflix'}));
-  await waitFor(()=>expect(fetchOrderHistory).toHaveBeenLastCalledWith(20,0,'netflix'));
+  await waitFor(()=>expect(fetchOrderHistory).toHaveBeenLastCalledWith(5,0,'netflix'));
   await waitFor(()=>expect(screen.queryByText('Manual Pro history')).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', {name:'Locket Gold'}));
   await screen.findByText('Manual Pro history');
-  expect(fetchOrderHistory).toHaveBeenLastCalledWith(20,0,'locket');
+  expect(fetchOrderHistory).toHaveBeenLastCalledWith(5,0,'locket');
   expect(screen.queryByText(netflix.plan_name_snapshot)).not.toBeInTheDocument();
 });
 
 it('uses one global count and page offset for mixed orders', async () => {
   vi.mocked(fetchOrderHistory).mockResolvedValue(list(entries,45));
   renderHub();
-  await screen.findByText('Trang 1/3 · 45 đơn');
+  await screen.findByText('Trang 1/9 · 45 đơn');
   fireEvent.click(screen.getByRole('button',{name:'Trang sau'}));
-  await waitFor(()=>expect(fetchOrderHistory).toHaveBeenLastCalledWith(20,20,'all'));
+  await waitFor(()=>expect(fetchOrderHistory).toHaveBeenLastCalledWith(5,5,'all'));
   fireEvent.click(screen.getByRole('button',{name:'Netflix'}));
-  await waitFor(()=>expect(fetchOrderHistory).toHaveBeenLastCalledWith(20,0,'netflix'));
+  await waitFor(()=>expect(fetchOrderHistory).toHaveBeenLastCalledWith(5,0,'netflix'));
 });
 
 it('opens manual and key details through the correct source even when numeric IDs match', async () => {
@@ -101,7 +101,7 @@ it('ignores an old global page response after changing service', async () => {
   const slow = deferred<Awaited<ReturnType<typeof fetchOrderHistory>>>();
   vi.mocked(fetchOrderHistory).mockImplementation((_limit,offset,service)=>offset?slow.promise:Promise.resolve(list(service==='netflix'?[entries[0]]:entries, service==='netflix'?1:45)));
   renderHub();
-  await screen.findByText('Trang 1/3 · 45 đơn');
+  await screen.findByText('Trang 1/9 · 45 đơn');
   fireEvent.click(screen.getByRole('button',{name:'Trang sau'}));
   fireEvent.click(screen.getByRole('button',{name:'Netflix'}));
   await screen.findByText('Trang 1/1 · 1 đơn');
@@ -155,4 +155,20 @@ it('keeps newer completed manual history when an older detail response arrives l
   expect(screen.getByRole('dialog')).toHaveTextContent('Admin đã xác nhận bàn giao');
   await act(async()=>slow.resolve({success:true,order:manual,queue:null}));
   expect(screen.getByRole('dialog')).toHaveTextContent('Admin đã xác nhận bàn giao');
+});
+
+
+it('resets to page one at the chosen size and ignores the previous size response', async () => {
+  const slow = deferred<Awaited<ReturnType<typeof fetchOrderHistory>>>();
+  vi.mocked(fetchOrderHistory).mockImplementation((limit, offset) => offset ? slow.promise : Promise.resolve(list(limit === 10 ? [entries[0]] : entries, 45)));
+  renderHub();
+  await screen.findByText('Trang 1/9 · 45 đơn');
+  expect(screen.getByRole('combobox', {name: 'Số dòng mỗi trang'})).toHaveValue('5');
+  fireEvent.click(screen.getByRole('button', {name: 'Trang sau'}));
+  fireEvent.change(screen.getByRole('combobox', {name: 'Số dòng mỗi trang'}), {target: {value: '10'}});
+  await waitFor(() => expect(fetchOrderHistory).toHaveBeenLastCalledWith(10, 0, 'all'));
+  await screen.findByText('Trang 1/5 · 45 đơn');
+  await act(async () => slow.resolve(list(entries, 99)));
+  expect(screen.getByText('Trang 1/5 · 45 đơn')).toBeInTheDocument();
+  expect(screen.queryByText('Manual Pro history')).not.toBeInTheDocument();
 });

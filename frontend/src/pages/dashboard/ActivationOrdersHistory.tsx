@@ -2,10 +2,11 @@ import React, {useState, useEffect, useCallback, useRef} from 'react';
 import type {ActivationOrder} from '../../types/api';
 import {fetchUserOrders} from '../../api/endpoints';
 import {fetchSpotifyOrders} from '../../api/spotify';
-import {CheckCircle2, Clock, Apple, Smartphone, Loader2, ChevronLeft, ChevronRight, Eye} from 'lucide-react';
+import {CheckCircle2, Clock, Apple, Smartphone, Loader2, Eye} from 'lucide-react';
 import {useLiveRefresh} from '../../hooks/useLiveRefresh';
 import {ActivationOrderDetails} from './ActivationOrderDetails';
 import {formatAccount, orderStatusLabel} from '../../utils/activationOrderPresentation';
+import {HistoryPagination, type HistoryPageSize} from '../../components/common/HistoryPagination';
 
 export const ActivationOrdersHistory: React.FC<{service: 'locket' | 'spotify'; refreshVersion: number}> = ({service, refreshVersion}) => {
   const serviceRef = useRef(service);
@@ -15,7 +16,9 @@ export const ActivationOrdersHistory: React.FC<{service: 'locket' | 'spotify'; r
   const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(0);
   const [totalOrders, setTotalOrders] = useState(0);
-  const limit = 10;
+  const [limit, setLimit] = useState<HistoryPageSize>(5);
+  const criteria = useRef({page, limit});
+  criteria.current = {page, limit};
 
   // Detail Modal State
   const [selectedOrder, setSelectedOrder] = useState<ActivationOrder | null>(null);
@@ -24,16 +27,18 @@ export const ActivationOrdersHistory: React.FC<{service: 'locket' | 'spotify'; r
     if (!silent) setIsLoading(true);
     try {
       const res = await (service === 'spotify' ? fetchSpotifyOrders : fetchUserOrders)(limit, p * limit);
-      if (res && res.success && serviceRef.current === service && generation === requestGeneration.current) {
+      if (res && res.success && serviceRef.current === service && generation === requestGeneration.current && criteria.current.page === p && criteria.current.limit === limit) {
         setOrders(res.items);
         setSelectedOrder((previous) => previous ? res.items.find((item) => item.id === previous.id) || previous : null);
         setTotalOrders(res.pagination.total);
+        const lastPage = Math.max(0, Math.ceil(res.pagination.total / limit) - 1);
+        if (p > lastPage) {setOrders([]); setPage(lastPage);}
       }
     } catch {}
     finally {
-      if (!silent && generation === requestGeneration.current) setIsLoading(false);
+      if (generation === requestGeneration.current) setIsLoading(false);
     }
-  }, [service]);
+  }, [service, limit]);
 
   useEffect(() => {
     loadOrders(page);
@@ -41,6 +46,16 @@ export const ActivationOrdersHistory: React.FC<{service: 'locket' | 'spotify'; r
   }, [page, loadOrders, refreshVersion]);
 
   useLiveRefresh(() => loadOrders(page, true), 8_000);
+
+  const changePage = (next: number) => {
+    requestGeneration.current++;
+    setOrders([]); setIsLoading(true); setPage(next);
+  };
+  const changePageSize = (size: HistoryPageSize) => {
+    if (size === limit) return;
+    requestGeneration.current++;
+    setOrders([]); setIsLoading(true); setPage(0); setLimit(size);
+  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -225,39 +240,10 @@ export const ActivationOrdersHistory: React.FC<{service: 'locket' | 'spotify'; r
               </tbody>
             </table>
           </div>
-
-          {/* Pagination */}
-          {totalOrders > limit && (
-            <div className="flex items-center justify-between p-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
-              <span className="text-zinc-500">
-                Hiển thị {page * limit + 1} - {Math.min((page + 1) * limit, totalOrders)} trên {totalOrders} đơn
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  className="p-1 rounded-lg border border-zinc-200 dark:border-zinc-700 disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="px-2 font-semibold text-zinc-800 dark:text-zinc-200">
-                  {page + 1} / {Math.ceil(totalOrders / limit)}
-                </span>
-                <button
-                  type="button"
-                  disabled={(page + 1) * limit >= totalOrders}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="p-1 rounded-lg border border-zinc-200 dark:border-zinc-700 disabled:opacity-40"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
+      <HistoryPagination label="Phân trang đơn kích hoạt" page={page} pageSize={limit} total={totalOrders} loading={isLoading} onPageChange={changePage} onPageSizeChange={changePageSize} />
       {selectedOrder && <ActivationOrderDetails selectedOrder={selectedOrder} service={service} onClose={() => setSelectedOrder(null)} />}
     </div>
   );

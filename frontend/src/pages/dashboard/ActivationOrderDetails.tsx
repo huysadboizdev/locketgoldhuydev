@@ -213,7 +213,7 @@ export const ActivationOrderDetails: React.FC<{selectedOrder: ActivationOrder; o
                 </div>
                 {isManualLocketProvider(selectedOrder.activation_provider_snapshot) && <>
                   <p className="text-xs font-bold text-amber-700 dark:text-amber-300">{manualLocketName(selectedOrder.activation_provider_snapshot)}</p>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-300">{selectedOrder.status === 'completed' ? (selectedOrder.activation_provider_snapshot === 'manual_locket_pro' ? 'Admin đã xác nhận cấp link tải/cài đặt qua Zalo/Facebook bạn đã cung cấp. Vui lòng kiểm tra tin nhắn và làm theo hướng dẫn bên dưới.' : 'Admin đã xác nhận bàn giao DNS trực tiếp. Vui lòng kiểm tra Zalo/Facebook của bạn.') : ['paid', 'processing'].includes(selectedOrder.status) ? manualLocketWaitMessage(selectedOrder.activation_provider_snapshot) : `Trạng thái đơn: ${orderStatusLabel(selectedOrder)}.`}</p>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">{selectedOrder.status === 'completed' ? (selectedOrder.activation_provider_snapshot === 'manual_locket_pro' ? 'Admin đã xác nhận gửi link DNS qua Zalo/Facebook bạn đã cung cấp. Vui lòng kiểm tra tin nhắn và làm theo hướng dẫn bên dưới.' : 'Admin đã xác nhận bàn giao DNS trực tiếp. Vui lòng kiểm tra Zalo/Facebook của bạn.') : ['paid', 'processing'].includes(selectedOrder.status) ? manualLocketWaitMessage(selectedOrder.activation_provider_snapshot) : `Trạng thái đơn: ${orderStatusLabel(selectedOrder)}.`}</p>
                 </>}
                 {!isManualLocketProvider(selectedOrder.activation_provider_snapshot) && <p className="text-xs text-zinc-600 dark:text-zinc-300">
                   {selectedOrder.service_type_snapshot === 'spotify'

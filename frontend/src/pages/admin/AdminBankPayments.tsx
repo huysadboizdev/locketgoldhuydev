@@ -23,6 +23,8 @@ import {
   rejectAdminPayment,
 } from '../../api/adminEndpoints';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
+import { AdminStatusBadge } from '../../components/admin/AdminStatusBadge';
+import './admin-transactions.css';
 
 export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({includeKeyOrders = false}) => {
   const [payments, setPayments] = useState<any[]>([]);
@@ -180,26 +182,8 @@ export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({inclu
     return new Date(timestamp * 1000).toLocaleString('vi-VN');
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'paid':
-        return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
-      case 'pending':
-        return 'bg-amber-500/10 text-amber-400 border-amber-500/30 animate-pulse';
-      case 'expired':
-        return 'bg-zinc-800 text-zinc-500 border-zinc-700';
-      case 'underpaid':
-      case 'review_needed':
-        return 'bg-purple-500/10 text-purple-400 border-purple-500/30';
-      case 'cancelled':
-        return 'bg-rose-500/10 text-rose-400 border-rose-500/30';
-      default:
-        return 'bg-zinc-800 text-zinc-400 border-zinc-700';
-    }
-  };
-
   return (
-    <div className="admin-page space-y-6">
+    <div className="admin-page admin-transactions-page space-y-6">
       {/* Search and Filters */}
       <div className="admin-page-toolbar flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
         <form onSubmit={handleSearchSubmit} className="admin-search-form flex-1 flex items-center gap-2">
@@ -232,11 +216,11 @@ export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({inclu
             className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300 focus:outline-none focus:border-amber-500"
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="paid">Đã thanh toán (Paid)</option>
-            <option value="pending">Chờ thanh toán (Pending)</option>
-            <option value="expired">Hết hạn (Expired)</option>
-            <option value="review_needed">Cần kiểm tra (Review)</option>
-            <option value="cancelled">Đã hủy (Cancelled)</option>
+            <option value="paid">Đã thanh toán</option>
+            <option value="pending">Chờ thanh toán</option>
+            <option value="expired">Hết hạn</option>
+            <option value="review_needed">Cần kiểm tra</option>
+            <option value="cancelled">Đã hủy</option>
             {includeKeyOrders && <>
               <option value="awaiting_reconciliation">Đang đối soát đơn key</option>
               <option value="queued">Đang xếp hàng lấy key</option>
@@ -286,67 +270,55 @@ export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({inclu
       {includeKeyOrders && isLoading && payments.length > 0 && <p role="status" className="text-xs text-zinc-500">Đang làm mới giao dịch...</p>}
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
+          <table role="table" className="admin-transactions-table admin-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400">
-                <th className="py-3.5 px-4 font-semibold">ID</th>
-                <th className="py-3.5 px-4 font-semibold">{includeKeyOrders ? 'Mã giao dịch / đơn' : 'Mã Chuyển Khoản'}</th>
-                <th className="py-3.5 px-4 font-semibold">Người dùng</th>
-                <th className="py-3.5 px-4 font-semibold">Số tiền (VND)</th>
-                <th className="py-3.5 px-4 font-semibold">Coin</th>
-                <th className="py-3.5 px-4 font-semibold">Mục đích</th>
+                <th className="py-3.5 px-4 font-semibold">Giao dịch</th>
+                <th className="py-3.5 px-4 font-semibold">Khách hàng / Mục đích</th>
+                <th className="py-3.5 px-4 font-semibold">Thanh toán</th>
                 <th className="py-3.5 px-4 font-semibold">Trạng thái</th>
-                <th className="py-3.5 px-4 font-semibold">Mã GD Ngân Hàng</th>
-                <th className="py-3.5 px-4 font-semibold">Ngày tạo</th>
-                <th className="py-3.5 px-4 font-semibold text-right">Xử lý</th>
+                <th className="py-3.5 px-4 font-semibold">Ngân hàng / Thời gian</th>
+                <th className="py-3.5 px-4 font-semibold text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
               {isLoading && (!includeKeyOrders || payments.length === 0) ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-zinc-500">
+                  <td colSpan={6} className="py-12 text-center text-zinc-500">
                     <Loader2 className="h-6 w-6 animate-spin text-amber-500 mx-auto mb-2" />
                     <span>Đang tải danh sách thanh toán...</span>
                   </td>
                 </tr>
               ) : payments.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-zinc-500">
+                  <td colSpan={6} className="py-12 text-center text-zinc-500">
                     Không tìm thấy giao dịch thanh toán nào.
                   </td>
                 </tr>
               ) : (
                 payments.map((pm) => (
                   <tr key={`${pm.source || 'payment'}:${pm.id}`} className="hover:bg-zinc-800/40 transition-colors">
-                    <td data-label="ID" className="py-3.5 px-4 font-mono font-bold text-zinc-400">#{pm.id}</td>
-                    <td data-label="Mã Chuyển Khoản" className="py-3.5 px-4 font-mono font-bold text-amber-300">
-                      <span>{pm.transfer_code || pm.payment_code}</span>
-                      {pm.key_order && <span className="mt-1 block text-[10px] font-normal text-zinc-500">{pm.key_order.plan_name_snapshot}</span>}
+                    <td data-label="Giao dịch" className="admin-transaction-reference py-3.5 px-4">
+                      <span className="admin-transaction-code">{pm.transfer_code || pm.payment_code}</span>
+                      <span className="admin-transaction-secondary">#{pm.id} · {pm.key_order ? 'Đơn key' : 'Chuyển khoản'}</span>
                     </td>
-                    <td data-label="Người dùng" className="py-3.5 px-4 text-zinc-200">
-                      {pm.customer_username || pm.customer_email || `User #${pm.user_id}`}
+                    <td data-label="Khách hàng" className="py-3.5 px-4">
+                      <span className="admin-transaction-primary">{pm.customer_username || pm.customer_email || `Người dùng #${pm.user_id}`}</span>
+                      <span className="admin-transaction-secondary">{pm.key_order ? pm.key_order.product_type === 'locket' ? 'Locket Gold' : 'Netflix' : pm.purpose === 'wallet_topup' ? 'Nạp ví Coin' : 'Mua gói trực tiếp'}</span>
+                      {pm.key_order && <span className="admin-transaction-secondary">{pm.key_order.plan_name_snapshot}</span>}
                     </td>
-                    <td data-label="Số tiền (VND)" className="py-3.5 px-4 font-bold text-emerald-400">
-                      {formatVnd(pm.amount_vnd)}
-                    </td>
-                    <td data-label="Coin" className="py-3.5 px-4 font-bold text-amber-400">
-                      {pm.coin_amount ? `${pm.coin_amount} Coin` : '---'}
-                    </td>
-                    <td data-label="Mục đích" className="py-3.5 px-4 text-zinc-300">
-                      {pm.key_order ? pm.key_order.product_type === 'locket' ? 'Locket Gold' : 'Netflix' : pm.purpose === 'wallet_topup' ? 'Nạp Ví Coin' : 'Mua Gói'}
+                    <td data-label="Thanh toán" className="py-3.5 px-4">
+                      <span className="admin-transaction-amount">{formatVnd(pm.amount_vnd)}</span>
+                      {pm.coin_amount ? <span className="admin-transaction-secondary">{pm.coin_amount.toLocaleString('vi-VN')} Coin</span> : null}
                     </td>
                     <td data-label="Trạng thái" className="py-3.5 px-4">
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(pm.status)}`}>
-                        {pm.status}
-                      </span>
+                      <AdminStatusBadge status={pm.status} kind={pm.key_order ? 'key' : 'payment'} />
                     </td>
-                    <td data-label="Mã GD Ngân Hàng" className="py-3.5 px-4 font-mono text-[11px] text-zinc-400">
-                      {pm.bank_transaction_id || '---'}
+                    <td data-label="Ngân hàng / Thời gian" className="py-3.5 px-4">
+                      <span className="admin-transaction-bank">{pm.bank_transaction_id || 'Chưa có mã ngân hàng'}</span>
+                      <span className="admin-transaction-secondary">{formatDate(pm.created_at)}</span>
                     </td>
-                    <td data-label="Ngày tạo" className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
-                      {formatDate(pm.created_at)}
-                    </td>
-                    <td data-label="Xử lý" data-admin-actions="true" className="py-3.5 px-4 text-right">
+                    <td data-label="Thao tác" data-admin-actions="true" className="py-3.5 px-4 text-right">
                       {pm.key_order ? <div className="space-y-2">
                         <button type="button" disabled={isLoading} aria-label={`Xem đơn ${pm.key_order.order_code}`} onClick={() => {setSelectedKey(pm);setKeyDetailError(null);}} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-bold disabled:opacity-50">Xem</button>
                         <AdminKeyOrders order={pm.key_order} actionsOnly disabled={isLoading} onChanged={() => loadPayments()} />
@@ -364,7 +336,7 @@ export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({inclu
                             title="Xác nhận thanh toán thủ công"
                             disabled={isLoading}
                           >
-                            <CheckCircle2 className="h-4 w-4" />
+                            <CheckCircle2 className="h-4 w-4" /><span>Xác nhận</span>
                           </button>
                           <button
                             type="button"
@@ -377,7 +349,7 @@ export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({inclu
                             title="Từ chối / Hủy giao dịch"
                             disabled={isLoading}
                           >
-                            <XCircle className="h-4 w-4" />
+                            <XCircle className="h-4 w-4" /><span>Từ chối</span>
                           </button>
                         </div>
                       ) : (
@@ -426,7 +398,8 @@ export const AdminBankPayments: React.FC<{includeKeyOrders?: boolean}> = ({inclu
           <AdminKeyOrders order={selectedKey.key_order} disabled={isLoading || !!keyDetailError} onChanged={() => loadPayments()} />
           <div className="space-y-2"><h4 className="text-sm font-bold">Lịch sử thanh toán</h4>
             {selectedKey.payments?.length ? selectedKey.payments.map((payment: any) => <div key={payment.id} className="space-y-2 rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-800">
-              <p className="break-all font-semibold">{payment.payment_code} · {payment.transfer_code} · {formatVnd(payment.amount_vnd)} · {payment.status}</p>
+              <p className="break-all font-semibold">{payment.payment_code} · {payment.transfer_code} · {formatVnd(payment.amount_vnd)}</p>
+              <AdminStatusBadge status={payment.status} kind="payment" />
               {payment.bank_transaction_id && <p className="break-all text-zinc-500">{payment.bank_transaction_id}</p>}
               {['pending','expired','underpaid','review_needed'].includes(payment.status) && <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={isLoading || !!keyDetailError} aria-label={`Xác nhận thanh toán ${payment.payment_code}`} onClick={() => {setConfirmModalPayment(payment);setBankTxId('');setManualReason('');setConfirmError(null);}} className="rounded-lg border border-emerald-500/30 px-3 py-2 text-emerald-600 disabled:opacity-50">Xác nhận thủ công</button>

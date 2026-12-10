@@ -35,6 +35,8 @@ import {
 import { AdminActivationOrder } from '../../types/admin';
 import { ModalPortal } from '../../components/common/ModalPortal';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
+import { AdminStatusBadge } from '../../components/admin/AdminStatusBadge';
+import './adminOrders.css';
 
 export const AdminOrders: React.FC = () => {
   const [orders, setOrders] = useState<AdminActivationOrder[]>([]);
@@ -204,29 +206,6 @@ export const AdminOrders: React.FC = () => {
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
-      case 'processing':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500/30 animate-pulse';
-      case 'queued':
-      case 'awaiting_queue':
-        return 'bg-amber-500/10 text-amber-400 border-amber-500/30';
-      case 'paid':
-        return 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold';
-      case 'awaiting_payment':
-        return 'bg-zinc-800 text-zinc-400 border-zinc-700';
-      case 'failed':
-      case 'cancelled':
-        return 'bg-rose-500/10 text-rose-400 border-rose-500/30';
-      case 'refunded':
-        return 'bg-purple-500/10 text-purple-400 border-purple-500/30';
-      default:
-        return 'bg-zinc-800 text-zinc-400 border-zinc-700';
-    }
-  };
-
   const openActionModal = (order: AdminActivationOrder, type: 'start' | 'complete' | 'cancel' | 'refund') => {
     setTargetOrder(order);
     setActionType(type);
@@ -304,31 +283,28 @@ export const AdminOrders: React.FC = () => {
   };
 
   return (
-    <div className="admin-page space-y-6">
-      {trialRemaining !== null && <p className="rounded-xl border border-emerald-500/30 p-3 text-sm text-emerald-700 dark:text-emerald-300">Dùng thử Pro hôm nay: đã cấp {2 - trialRemaining}/2 suất miễn phí · Còn {trialRemaining}/2 suất · Làm mới 00:00 giờ Việt Nam.</p>}
-      {/* Manual Pending Alert Banner */}
-      {manualPendingCount > 0 && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400 shrink-0">
-              <Clock className="h-5 w-5 animate-pulse" />
+    <div className="admin-page admin-orders space-y-6">
+      {(trialRemaining !== null || manualPendingCount > 0) && (
+        <div className="admin-orders-summary">
+          {trialRemaining !== null && (
+            <div className="admin-orders-summary-tile">
+              <span className="admin-orders-summary-heading">Dùng thử Pro hôm nay</span>
+              <p><strong>Đã cấp {2 - trialRemaining}/2</strong> · Còn {trialRemaining}/2 miễn phí</p>
+              <span className="admin-orders-summary-note">Làm mới 00:00 giờ Việt Nam</span>
             </div>
-            <div>
-              <h4 className="text-sm font-bold text-amber-300">
-                Có {manualPendingCount} đơn thủ công đang chờ xử lý!
-              </h4>
-              <p className="text-xs text-amber-400/80">
-                Các đơn này đã thanh toán và đang chờ Quản trị viên liên hệ qua Zalo / Facebook để kích hoạt.
-              </p>
-            </div>
-          </div>
+          )}
+          {manualPendingCount > 0 && (
           <button
             type="button"
             onClick={handleQuickFilterManualPending}
-            className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-400 transition-colors shrink-0 shadow-sm"
+            aria-label="Lọc đơn cần xử lý ngay"
+            className="admin-orders-summary-tile admin-orders-pending-tile"
           >
-            Lọc đơn cần xử lý ngay
+            <span className="admin-orders-summary-heading"><Clock className="h-3.5 w-3.5" /> {manualPendingCount} đơn chờ xử lý</span>
+            <span className="admin-orders-summary-note">Đã thanh toán · Thủ công</span>
+            <span className="admin-orders-summary-link">Xem đơn chờ →</span>
           </button>
+          )}
         </div>
       )}
 
@@ -359,7 +335,7 @@ export const AdminOrders: React.FC = () => {
       )}
 
       {/* Search and Filters */}
-      <div className="admin-page-toolbar flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
+      <div className="admin-page-toolbar admin-orders-toolbar rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 backdrop-blur-md">
         <form onSubmit={handleSearchSubmit} className="admin-search-form flex-1 flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
@@ -367,7 +343,7 @@ export const AdminOrders: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo Locket Username, Zalo hoặc Client ID..."
+              placeholder="Locket Username, Zalo hoặc Client ID..."
               className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-4 py-2.5 text-xs sm:text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition-colors"
             />
           </div>
@@ -379,8 +355,10 @@ export const AdminOrders: React.FC = () => {
           </button>
         </form>
 
-        <div className="admin-filter-row flex items-center gap-2.5 shrink-0 overflow-x-auto">
+        <div className="admin-filter-row admin-orders-filters">
           {/* Status Filter */}
+          <label className="admin-orders-filter">
+          <span>Trạng thái</span>
           <select aria-label="Tất cả trạng thái"
             value={statusFilter}
             onChange={(e) => {
@@ -389,7 +367,7 @@ export const AdminOrders: React.FC = () => {
             }}
             className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300 focus:outline-none focus:border-amber-500"
           >
-            <option value="">Tất cả trạng thái</option>
+            <option value="">Tất cả</option>
             <option value="manual_pending">Đơn chờ Admin hoàn thành</option>
             <option value="paid">Chờ xử lý (Paid)</option>
             <option value="processing">Đang kích hoạt (Processing)</option>
@@ -400,15 +378,21 @@ export const AdminOrders: React.FC = () => {
             <option value="refunded">Đã hoàn tiền (Refunded)</option>
             <option value="cancelled">Đã hủy (Cancelled)</option>
           </select>
+          </label>
 
           {/* Fulfillment Filter */}
+          <label className="admin-orders-filter">
+          <span>Dịch vụ</span>
           <select aria-label="Dịch vụ" value={serviceFilter} onChange={(e) => { setServiceFilter(e.target.value); setPage(1); }} className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300">
-            <option value="">Tất cả dịch vụ</option>
+            <option value="">Tất cả</option>
             <option value="locket">Locket Gold</option>
             <option value="manual_locket_pro">{MANUAL_LOCKET_PRO_NAME}</option>
             <option value="manual_locket">{MANUAL_LOCKET_NAME}</option>
             <option value="spotify">Spotify Premium</option>
           </select>
+          </label>
+          <label className="admin-orders-filter">
+          <span>Hình thức</span>
           <select aria-label="Tất cả hình thức"
             value={fulfillmentFilter}
             onChange={(e) => {
@@ -417,13 +401,16 @@ export const AdminOrders: React.FC = () => {
             }}
             className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300 focus:outline-none focus:border-amber-500"
           >
-            <option value="">Tất cả hình thức</option>
+            <option value="">Tất cả</option>
             <option value="manual_contact">Admin xử lý thủ công</option>
             <option value="auto_activation">Kích hoạt tự động</option>
             <option value="apk_download">Tải tệp APK Android</option>
           </select>
+          </label>
 
           {/* Platform Filter */}
+          <label className="admin-orders-filter">
+          <span>Nền tảng</span>
           <select aria-label="Tất cả nền tảng"
             value={platformFilter}
             onChange={(e) => {
@@ -432,10 +419,11 @@ export const AdminOrders: React.FC = () => {
             }}
             className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-300 focus:outline-none focus:border-amber-500"
           >
-            <option value="">Tất cả nền tảng</option>
+            <option value="">Tất cả</option>
             <option value="ios">iOS</option>
             <option value="android">Android</option>
           </select>
+          </label>
 
           <button
             type="button"
@@ -457,47 +445,48 @@ export const AdminOrders: React.FC = () => {
       )}
 
       {/* Orders Table */}
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
-        <div className="overflow-x-auto">
-          <table role="table" className="admin-table-wide admin-table w-full text-left text-xs">
+      <div className="admin-orders-panel rounded-2xl border border-zinc-800 bg-zinc-900/80 shadow-xl backdrop-blur-md overflow-hidden">
+        <div className="admin-orders-scroll overflow-x-auto">
+          <table role="table" className="admin-orders-table admin-table w-full text-left text-xs">
+            <caption className="sr-only">Danh sách đơn kích hoạt và thông tin xử lý</caption>
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-950/60 text-zinc-400">
-                <th className="py-3.5 px-4 font-semibold">Mã Đơn</th>
-                <th className="py-3.5 px-4 font-semibold">Tài Khoản KH</th>
-                <th className="py-3.5 px-4 font-semibold">Đích xử lý / Liên hệ</th>
-                <th className="py-3.5 px-4 font-semibold">Gói Dịch Vụ</th>
-                <th className="py-3.5 px-4 font-semibold">Hình thức</th>
+                <th className="py-3.5 px-4 font-semibold">Đơn hàng / Khách hàng</th>
+                <th className="py-3.5 px-4 font-semibold">Người nhận / Liên hệ</th>
+                <th className="py-3.5 px-4 font-semibold">Gói dịch vụ</th>
                 <th className="py-3.5 px-4 font-semibold">Thanh toán</th>
-                <th className="py-3.5 px-4 font-semibold">Trạng thái</th>
-                <th className="py-3.5 px-4 font-semibold">Thời gian tạo</th>
+                <th className="py-3.5 px-4 font-semibold">Trạng thái / Ngày tạo</th>
                 <th className="py-3.5 px-4 font-semibold text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
               {isLoading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-zinc-500">
+                  <td colSpan={6} className="py-12 text-center text-zinc-500">
                     <Loader2 className="h-6 w-6 animate-spin text-amber-500 mx-auto mb-2" />
                     <span>Đang tải danh sách đơn kích hoạt...</span>
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-zinc-500">
+                  <td colSpan={6} className="py-12 text-center text-zinc-500">
                     Không tìm thấy đơn kích hoạt nào.
                   </td>
                 </tr>
               ) : (
                 orders.map((ord) => (
                   <tr key={ord.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td data-label="Mã Đơn" className="py-3.5 px-4 font-mono font-bold text-zinc-300">#{ord.id}</td>
-                    <td data-label="Tài Khoản KH" className="py-3.5 px-4 font-medium text-zinc-200">
-                      {ord.user_username || ord.user_email || `User #${ord.user_id}`}
+                    <td data-label="Đơn hàng / Khách hàng" className="admin-order-customer py-3.5 px-4 text-zinc-200">
+                      <button type="button" onClick={() => setDetailOrder(ord)} className="admin-order-id font-mono font-bold text-amber-300 hover:underline" aria-label={`Xem đơn #${ord.id}`}>#{ord.id}</button>
+                      <div className="admin-order-username font-semibold" title={ord.user_username || ord.user_email || `User #${ord.user_id}`}>
+                        {ord.user_username || ord.user_email || `User #${ord.user_id}`}
+                      </div>
+                      <div className="admin-order-secondary">User #{ord.user_id}</div>
                     </td>
-                    <td data-label="Đích xử lý / Liên hệ" className="py-3.5 px-4 text-[11px]">
+                    <td data-label="Người nhận / Liên hệ" className="admin-order-recipient py-3.5 px-4 text-[11px]">
                       {ord.fulfillment_mode_snapshot === 'manual_contact' ? (
                         <div className="space-y-1">
-                          {isManualLocketProvider(ord.activation_provider_snapshot) && <span className="block break-all font-mono font-bold text-amber-300">{formatLocketRecipient(ord.locket_username)}</span>}
+                          {isManualLocketProvider(ord.activation_provider_snapshot) && <span className="admin-order-handle block font-mono font-bold text-amber-300" title={formatLocketRecipient(ord.locket_username)}>{formatLocketRecipient(ord.locket_username)}</span>}
                           {ord.service_type_snapshot === 'spotify' && <span className="block font-mono text-emerald-400">Spotify: {ord.spotify_uid}</span>}
                           <a className="block font-bold text-amber-300 hover:underline" href={`tel:${ord.contact_zalo}`}>
                             Zalo: {ord.contact_zalo || '—'}
@@ -516,16 +505,15 @@ export const AdminOrders: React.FC = () => {
                       ) : ord.fulfillment_mode_snapshot === 'apk_download' ? (
                         <span className="font-bold text-emerald-300">Cấp quyền tải APK</span>
                       ) : (
-                        <span className="font-mono font-bold text-amber-300">
+                        <span className="admin-order-handle block font-mono font-bold text-amber-300" title={formatLocketRecipient(ord.locket_username)}>
                           {formatLocketRecipient(ord.locket_username)}
                         </span>
                       )}
                     </td>
-                    <td data-label="Gói Dịch Vụ" className="py-3.5 px-4 text-zinc-200">
+                    <td data-label="Gói dịch vụ" className="admin-order-plan py-3.5 px-4 text-zinc-200">
                       <div className="font-semibold">{ord.plan_name_snapshot}</div>
-                      <div className="text-[10px] text-zinc-500">{ord.duration_days_snapshot} ngày</div>
-                    </td>
-                    <td data-label="Hình thức" className="py-3.5 px-4">
+                      <div className="admin-order-secondary">{ord.duration_days_snapshot} ngày · {ord.platform === 'ios' ? 'iOS' : ord.platform === 'android' ? 'Android' : 'Mọi nền tảng'}</div>
+                      <div className="admin-order-fulfillment">
                       {ord.fulfillment_mode_snapshot === 'manual_contact' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                           {ord.activation_provider_snapshot === 'manual_locket_pro' ? MANUAL_LOCKET_PRO_NAME : ord.activation_provider_snapshot === 'manual_locket' ? 'Photobooth · DNS thủ công' : 'Admin xử lý'}
@@ -539,8 +527,9 @@ export const AdminOrders: React.FC = () => {
                           Tự động
                         </span>
                       )}
+                      </div>
                     </td>
-                    <td data-label="Thanh toán" className="py-3.5 px-4">
+                    <td data-label="Thanh toán" className="admin-order-payment py-3.5 px-4">
                       <div className="font-semibold text-zinc-200">
                         {ord.payment_method === 'coin'
                           ? `${ord.price_coin_snapshot} Coin`
@@ -548,18 +537,14 @@ export const AdminOrders: React.FC = () => {
                       </div>
                       <div className="text-[10px] text-zinc-500 uppercase">{ord.is_free_trial ? 'Dùng thử miễn phí' : ord.is_pro_trial ? 'Dùng thử trả phí · ' + ord.payment_method : ord.payment_method}</div>
                     </td>
-                    <td data-label="Trạng thái" className="py-3.5 px-4">
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(ord.status)}`}>
-                        {ord.status}
-                      </span>
+                    <td data-label="Trạng thái / Ngày tạo" className="admin-order-state py-3.5 px-4">
+                      <AdminStatusBadge status={ord.status} kind="activation" className="admin-order-status" />
+                      <div className="admin-order-secondary admin-order-date">{formatDate(ord.created_at)}</div>
                       {ord.admin_note && /already_gold|already_registered|gold_check/i.test(ord.admin_note) && (
                         <div className="mt-1 max-w-[220px] truncate text-[10px] text-amber-300" title={ord.admin_note}>
                           {ord.admin_note}
                         </div>
                       )}
-                    </td>
-                    <td data-label="Thời gian tạo" className="py-3.5 px-4 text-zinc-400 whitespace-nowrap">
-                      {formatDate(ord.created_at)}
                     </td>
                     <td data-label="Thao tác" data-admin-actions="true" className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
@@ -568,8 +553,10 @@ export const AdminOrders: React.FC = () => {
                           onClick={() => setDetailOrder(ord)}
                           className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white hover:border-zinc-700 transition-colors"
                           title="Xem chi tiết"
+                          aria-label={`Xem chi tiết đơn #${ord.id}`}
                         >
                           <Eye className="h-3.5 w-3.5" />
+                          <span>Chi tiết</span>
                         </button>
 
                         {/* Admin Start Action */}
@@ -675,9 +662,7 @@ export const AdminOrders: React.FC = () => {
                 <h4 id="admin-order-detail-title" className="text-base font-bold text-white">
                   Chi tiết đơn #{detailOrder.id}
                 </h4>
-                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(detailOrder.status)}`}>
-                  {detailOrder.status}
-                </span>
+                <AdminStatusBadge status={detailOrder.status} kind="activation" className="admin-order-status" />
               </div>
               <button
                 type="button"

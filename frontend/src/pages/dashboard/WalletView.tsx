@@ -11,6 +11,7 @@ import {
 import { PaymentQrPanel } from '../../components/payment/PaymentQrPanel';
 import { usePaymentPolling } from '../../hooks/usePaymentPolling';
 import { useToast } from '../../hooks/useToast';
+import {HistoryPagination, type HistoryPageSize} from '../../components/common/HistoryPagination';
 import {
   Coins,
   ArrowUpRight,
@@ -19,8 +20,6 @@ import {
   QrCode,
   AlertCircle,
   Loader2,
-  ChevronLeft,
-  ChevronRight,
   Landmark,
   ShieldCheck,
   BadgeCheck,
@@ -67,26 +66,44 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [isLoadingTxs, setIsLoadingTxs] = useState(false);
   const [page, setPage] = useState(0);
   const [totalTxs, setTotalTxs] = useState(0);
-  const limit = 10;
+  const [limit, setLimit] = useState<HistoryPageSize>(5);
+  const transactionRequest = useRef(0);
+  const transactionCriteria = useRef({page, limit});
+  transactionCriteria.current = {page, limit};
 
   // Load transactions
   const loadTransactions = useCallback(async (p: number) => {
+    const generation = ++transactionRequest.current;
     setIsLoadingTxs(true);
     try {
       const res = await fetchWalletTransactions(limit, p * limit);
+      if (generation !== transactionRequest.current || transactionCriteria.current.page !== p || transactionCriteria.current.limit !== limit) return;
       if (res && res.success) {
         setTransactions(res.items);
         setTotalTxs(res.pagination.total);
+        const lastPage = Math.max(0, Math.ceil(res.pagination.total / limit) - 1);
+        if (p > lastPage) {setTransactions([]); setPage(lastPage);}
       }
     } catch {}
     finally {
-      setIsLoadingTxs(false);
+      if (generation === transactionRequest.current) setIsLoadingTxs(false);
     }
-  }, []);
+  }, [limit]);
 
   useEffect(() => {
     loadTransactions(page);
+    return () => {transactionRequest.current++;};
   }, [page, loadTransactions]);
+
+  const changePage = (next: number) => {
+    transactionRequest.current++;
+    setTransactions([]); setIsLoadingTxs(true); setPage(next);
+  };
+  const changePageSize = (size: HistoryPageSize) => {
+    if (size === limit) return;
+    transactionRequest.current++;
+    setTransactions([]); setIsLoadingTxs(true); setPage(0); setLimit(size);
+  };
 
   useEffect(() => {
     if (prefilledCoin && prefilledCoin > 0) {
@@ -199,7 +216,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
           );
         }
         onRefreshBalance();
-        loadTransactions(0);
+        if (page === 0) void loadTransactions(0);
+        else changePage(0);
       }
     },
   });
@@ -506,38 +524,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </tbody>
               </table>
             </div>
-
-            {/* Pagination Controls */}
-            {totalTxs > limit && (
-              <div className="flex items-center justify-between p-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
-                <span className="text-zinc-500">
-                  Hiển thị {page * limit + 1} - {Math.min((page + 1) * limit, totalTxs)} trên tổng {totalTxs} giao dịch
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={page === 0}
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}
-                    className="p-1 rounded-lg border border-zinc-200 dark:border-zinc-700 disabled:opacity-40"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <span className="px-2 font-semibold text-zinc-800 dark:text-zinc-200">
-                    Trang {page + 1} / {Math.ceil(totalTxs / limit)}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={(page + 1) * limit >= totalTxs}
-                    onClick={() => setPage((p) => p + 1)}
-                    className="p-1 rounded-lg border border-zinc-200 dark:border-zinc-700 disabled:opacity-40"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         )}
+        <HistoryPagination label="Phân trang giao dịch ví" page={page} pageSize={limit} total={totalTxs} itemLabel="giao dịch" loading={isLoadingTxs} onPageChange={changePage} onPageSizeChange={changePageSize} />
       </div>
     </div>
   );

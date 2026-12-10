@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import '../../styles/admin.css';
+import '../../styles/admin-shell.css';
 import { AdminSidebar, AdminTab } from './AdminSidebar';
 import { ModalPortal } from '../common/ModalPortal';
 import { useAuth } from '../../hooks/useAuth';
@@ -24,11 +25,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const previousTab = useRef(activeTab);
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
+    if (previousTab.current === activeTab) return;
+    previousTab.current = activeTab;
+    // Wait for the drawer to restore its opener before moving into the new page.
+    const frame = requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
   }, [activeTab]);
 
   useEffect(() => {
@@ -44,7 +51,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const displayName = user?.display_name || user?.username || 'Quản trị viên';
 
   return (
-    <div className="admin-shell admin-layout bg-zinc-950 text-zinc-100 antialiased font-sans">
+    <div className="admin-shell admin-layout antialiased">
       <a href="#admin-main" className="admin-skip-link">Đến nội dung chính</a>
       <div className="admin-desktop-sidebar"><AdminSidebar {...sidebarProps} /></div>
       <ModalPortal isOpen={mobileOpen} onClose={() => setMobileOpen(false)}
@@ -53,27 +60,27 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         <AdminSidebar {...sidebarProps} onCloseMobile={() => setMobileOpen(false)} />
       </ModalPortal>
       <div className="admin-workspace">
-        <header className="admin-topbar border-b border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md">
+        <header className="admin-topbar">
           <div className="admin-heading">
             <button type="button" onClick={() => setMobileOpen(true)} className="admin-icon-button admin-menu-button"
               aria-label="Mở menu" aria-expanded={mobileOpen} aria-haspopup="dialog"><Menu className="h-5 w-5" /></button>
-            <div className="min-w-0">
-              <p className="admin-eyebrow text-amber-400">KHÔNG GIAN QUẢN TRỊ</p>
-              <h1 className="admin-page-title text-white">{title}</h1>
-              {subtitle && <p className="admin-page-description text-zinc-400">{subtitle}</p>}
+            <div className="admin-heading-copy">
+              <p className="admin-eyebrow">Quản trị / Locket Gold</p>
+              <h1 className="admin-page-title" title={title}>{title}</h1>
+              {subtitle && <p className="admin-page-description">{subtitle}</p>}
             </div>
           </div>
           <div className="admin-header-tools">
             <div className="admin-profile">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-400">
-                {user?.avatar_url ? <img src={user.avatar_url} alt="" className="h-full w-full rounded-xl object-cover" /> : <User className="h-4 w-4" />}
+              <div className="admin-profile-avatar">
+                {user?.avatar_url ? <img src={user.avatar_url} alt="" /> : <User className="h-4 w-4" />}
               </div>
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-zinc-200" title={displayName}>{displayName}</p>
-                <p className="text-[10px] text-zinc-500">Quản trị viên</p>
+                <p className="admin-profile-name" title={displayName}>{displayName}</p>
+                <p className="admin-profile-role">Quản trị viên</p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="admin-header-actions">
               <button type="button" onClick={toggleTheme}
                 title={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
                 aria-label={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
@@ -89,7 +96,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </div>
           </div>
         </header>
-        <main ref={mainRef} id="admin-main" tabIndex={-1} className="admin-main bg-zinc-950">
+        <main ref={mainRef} id="admin-main" tabIndex={-1} className="admin-main">
           <div className="admin-content">{children}</div>
         </main>
       </div>

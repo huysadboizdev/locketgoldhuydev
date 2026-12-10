@@ -68,15 +68,16 @@ describe('dashboard support launcher', () => {
   it('keeps the removed tools unavailable from their old URL', () => {
     renderDashboard('/dashboard?tab=customize&tool=caption');
     expect(screen.queryByRole('button',{name:'Tùy chỉnh Locket'})).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button',{name:'Khung Locket'})).toHaveLength(2);
+    expect(screen.getAllByRole('button',{name:'Khung Locket'})).toHaveLength(1);
   });
   it('opens the frame library from desktop/mobile navigation and its direct URL', () => {
     const view=renderDashboard('/dashboard?tab=frames');
     expect(screen.getByTestId('locket-frames-page')).toBeInTheDocument();
     const buttons=screen.getAllByRole('button',{name:'Khung Locket'});
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(1);
     fireEvent.click(screen.getAllByRole('button',{name:'Tổng quan'})[0]);
-    fireEvent.click(screen.getAllByRole('button',{name:'Khung Locket'})[1]);
+    fireEvent.click(screen.getByRole('button',{name:'Thêm'}));
+    fireEvent.click(within(screen.getByRole('dialog',{name:'Thêm tiện ích'})).getByRole('button',{name:'Khung Locket'}));
     expect(screen.getByTestId('locket-frames-page')).toBeInTheDocument();
     view.unmount();
   });
@@ -90,7 +91,7 @@ describe('dashboard support launcher', () => {
     renderDashboard();
     expect(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})).toHaveLength(2);
     expect(screen.getAllByRole('button', {name: 'Locket Gold'})).toHaveLength(2);
-    expect(screen.getAllByRole('button', {name: 'Netflix'})).toHaveLength(2);
+    expect(screen.getAllByRole('button', {name: 'Netflix'})).toHaveLength(1);
     expect(screen.queryByRole('button', {name: 'Netflix & Locket key'})).not.toBeInTheDocument();
   });
 
@@ -129,6 +130,7 @@ describe('dashboard support launcher', () => {
     renderDashboard();
 
     expect(screen.getByRole('button', { name: 'Mở tinh linh hướng dẫn' })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', {name: 'Mở tinh linh hướng dẫn'})).toBeInTheDocument();
   });
 
   it('opens the three configured support channels from the dashboard', () => {

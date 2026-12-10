@@ -1,0 +1,11 @@
+@media (max-width: 767px) {
+  .dashboard-header .dashboard-brand-copy { max-width: 125px; }
+  .gold-page main > .seasonal-banner--compact { min-height: 54px; margin-bottom: 18px; padding: 6px 10px; gap: 9px; border-radius: 14px; }
+  .gold-page main > .seasonal-banner--compact > img { width: 26px; height: 26px; }
+  .gold-page main > .seasonal-banner--compact .seasonal-kicker { font-size: 9px; margin: 0; }
+  .gold-page main > .seasonal-banner--compact p { font-size: 10px; line-height: 1.4; }
+  .gold-page main > .seasonal-banner--compact .seasonal-motion-toggle { min-width: 44px; min-height: 44px; padding: 6px; border-radius: 12px; }
+}
+@media (max-width: 380px) {
+  .dashboard-header .dashboard-brand-copy { max-width: 78px; }
+}

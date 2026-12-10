@@ -65,6 +65,10 @@ it('only debits Coin after showing the actual recipient, contact and explicit co
   fireEvent.click(within(dialog).getByRole('button', {name: /Xác nhận mua.*10 Coin/i}));
   await waitFor(() => expect(api.purchasePlanWithCoin).toHaveBeenCalledWith(expect.objectContaining({review_token: 'test-review-token', lookup_token: undefined, username: 'photo.user'})));
   expect(api.lunakeyLookup).not.toHaveBeenCalled();
+  const guide = await screen.findByRole('region', {name: 'Hướng dẫn cài đặt Pro'});
+  expect(within(guide).getByRole('status')).toHaveTextContent('Admin sẽ gửi cho bạn một link DNS');
+  expect(within(guide).getByText('Cài đặt → Đã tải hồ sơ → Cài đặt')).toBeVisible();
+  expect(within(guide).getByText('Xóa Locket → App Store → Tải lại → Đăng nhập tài khoản cũ')).toBeVisible();
 });
 
 it('selecting VietQR never creates a payment until its separate review is confirmed', async () => {
@@ -77,4 +81,6 @@ it('selecting VietQR never creates a payment until its separate review is confir
   expect(api.createPlanPayment).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', {name: /Xác nhận tạo QR/i}));
   await waitFor(() => expect(api.createPlanPayment).toHaveBeenCalledWith(expect.objectContaining({review_token: 'test-review-token'})));
+  await screen.findByText('PAY002');
+  expect(screen.queryByRole('region', {name: 'Hướng dẫn cài đặt Pro'})).not.toBeInTheDocument();
 });

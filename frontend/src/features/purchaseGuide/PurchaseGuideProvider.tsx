@@ -4,6 +4,7 @@ import {loadGuidePreferences, saveGuidePreferences, WELCOME_SNOOZE_MS} from './p
 import {progressStep} from './steps';
 
 function useGuideController(scope: GuideScope) {
+  const [launcherTarget, setLauncherTarget] = useState<HTMLDivElement | null>(null);
   const [preferences, setPreferences] = useState(() => loadGuidePreferences(scope));
   const [welcomeAcknowledged, setWelcomeAcknowledged] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -61,7 +62,7 @@ function useGuideController(scope: GuideScope) {
     dispatch({type: 'finish'});
   }, [state.journey, preferences.completedJourneys, updatePreferences]);
   const welcomeAllowed = !welcomeAcknowledged && preferences.snoozedUntil <= now;
-  return {preferences, welcomeAllowed, state, progress, reached, start, acknowledge, dismiss, snoozeWelcome, finish, dispatch, report, registerAnchor, anchors, anchorVersion};
+  return {preferences, welcomeAllowed, state, progress, reached, start, acknowledge, dismiss, snoozeWelcome, finish, dispatch, report, registerAnchor, anchors, anchorVersion, launcherTarget, setLauncherTarget};
 }
 const GuideContext = createContext<ReturnType<typeof useGuideController> | null>(null);
 export const PurchaseGuideProvider: React.FC<React.PropsWithChildren<{scope: GuideScope}>> = ({scope, children}) => {
