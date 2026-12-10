@@ -19,7 +19,7 @@ const keyStatus: Record<string, string> = {awaiting_payment: 'Chờ thanh toán'
   refund_pending: 'Chờ hoàn tiền', awaiting_reconciliation: 'Đang đối soát'};
 const status = (entry: OrderHistoryEntry) => entry.source === 'activation' ? orderStatusLabel(entry.order)
   : entry.service === 'locket' && entry.order.status === 'completed' ? 'Đã giao mã' : keyStatus[entry.order.status] || entry.order.status;
-const amount = (entry: OrderHistoryEntry) => entry.order.payment_method === 'coin'
+const amount = (entry: OrderHistoryEntry) => entry.source === 'activation' && entry.order.is_free_trial ? 'Dùng thử miễn phí · 0đ' : entry.order.payment_method === 'coin'
   ? `${(entry.source === 'key' ? entry.order.coin_amount : entry.order.price_coin_snapshot).toLocaleString('vi-VN')} Coin`
   : `${(entry.source === 'key' ? entry.order.amount_vnd : entry.order.price_vnd_snapshot).toLocaleString('vi-VN')} ₫`;
 

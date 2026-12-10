@@ -538,6 +538,8 @@ export type ActivationOrderStatus =
   | 'cancelled';
 
 export interface ActivationOrder {
+  is_pro_trial?: number | boolean;
+  is_free_trial?: number | boolean;
   spotify_uid?: string | null;
   service_type_snapshot?: 'locket' | 'spotify';
   paid_at?: number | null;

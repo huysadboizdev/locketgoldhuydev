@@ -8,15 +8,26 @@ import {CustomerLoginNotice} from '../features/loginNotice/CustomerLoginNotice';
 import {beginNoticeSession} from '../features/loginNotice/session';
 import {fetchLoginNotice} from '../features/loginNotice/api';
 import {readPendingOffer} from '../features/loginNotice/offer';
+import {trialPromotion} from './proTrialPromotionFixture';
 const auth=vi.hoisted(()=>({user:{id:7,role:'user'},isAuthenticated:true,isLoading:false,loginSessionId:''}));
 vi.mock('../hooks/useAuth',()=>({useAuth:()=>auth}));
 vi.mock('../features/loginNotice/api',()=>({fetchLoginNotice:vi.fn()}));
 const notice={id:'christmas:2026',revision:1,theme:'christmas' as const,title:'Chào bạn',message:'Giáng sinh vui vẻ',icon:'gift',
   button_text:'Khám phá dịch vụ',button_url:'/dashboard?tab=wizard',valid_until:null,coupon:null};
-const show=(enabled=true,unavailable=false)=>render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider>
-  <CustomerLoginNotice enabled={enabled} unavailable={unavailable}/></OverlayProvider></ToastProvider></MemoryRouter>);
+const show=(enabled=true,unavailable=false,trial?:typeof trialPromotion)=>render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider>
+  <CustomerLoginNotice enabled={enabled} unavailable={unavailable} trialPromotion={trial}/></OverlayProvider></ToastProvider></MemoryRouter>);
 beforeEach(()=>{localStorage.clear();sessionStorage.clear();auth.loginSessionId=beginNoticeSession(7);vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice});});
 afterEach(()=>{cleanup();vi.clearAllMocks();vi.useRealTimers();});
+it('adds live free trial availability to the existing login popup and removes an exhausted offer',async()=>{
+  const view=show(true,false,trialPromotion);
+  await screen.findByRole('dialog',{name:'Chào bạn'});
+  expect(screen.getByText('Hôm nay còn 2/2 suất dùng thử Pro miễn phí')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Xem gói dùng thử'})).toBeInTheDocument();
+  view.rerender(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider>
+    <CustomerLoginNotice enabled trialPromotion={{...trialPromotion,free_remaining:0}}/>
+  </OverlayProvider></ToastProvider></MemoryRouter>);
+  expect(screen.queryByRole('button',{name:'Xem gói dùng thử'})).not.toBeInTheDocument();
+});
 it('shows once per real login and not after a remount/reload',async()=>{
   let view=show();await screen.findByRole('dialog',{name:'Chào bạn'});
   fireEvent.click(screen.getByRole('button',{name:'Đóng lời chào'}));view.unmount();

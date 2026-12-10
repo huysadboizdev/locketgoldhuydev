@@ -88,7 +88,10 @@ def _order_message(
     }.get(mode, mode)
     platform = "iOS" if order.get("platform") == "ios" else "Android"
 
-    if payment_method == "qr":
+    if order.get('is_free_trial'):
+        paid_value = '0đ'
+        payment_label = 'Dùng thử miễn phí (suất trong ngày)'
+    elif payment_method == "qr":
         paid_value = _format_vnd(
             (payment or {}).get("amount_vnd", order.get("price_vnd_snapshot"))
         )

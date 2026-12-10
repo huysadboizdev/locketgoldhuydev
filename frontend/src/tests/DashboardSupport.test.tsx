@@ -50,6 +50,7 @@ vi.mock('../pages/dashboard/NetflixStore', () => ({NetflixStore: function MockSt
 vi.mock('../pages/dashboard/WalletView', () => ({ WalletView: () => null }));
 vi.mock('../pages/dashboard/OrdersView', () => ({ OrdersView: () => <div data-testid="orders-history-hub" /> }));
 vi.mock('../pages/dashboard/FeedbackView', () => ({ FeedbackView: () => null }));
+vi.mock('../features/locketFrames/LocketFrames', () => ({LocketFrames: () => <div data-testid="locket-frames-page"/>}));
 vi.mock('../components/reviews/PostServiceReviewPrompt', () => ({ PostServiceReviewPrompt: () => null }));
 
 function renderDashboard(entry = '/dashboard') {
@@ -64,6 +65,21 @@ function renderDashboard(entry = '/dashboard') {
 }
 
 describe('dashboard support launcher', () => {
+  it('keeps the removed tools unavailable from their old URL', () => {
+    renderDashboard('/dashboard?tab=customize&tool=caption');
+    expect(screen.queryByRole('button',{name:'Tùy chỉnh Locket'})).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button',{name:'Khung Locket'})).toHaveLength(2);
+  });
+  it('opens the frame library from desktop/mobile navigation and its direct URL', () => {
+    const view=renderDashboard('/dashboard?tab=frames');
+    expect(screen.getByTestId('locket-frames-page')).toBeInTheDocument();
+    const buttons=screen.getAllByRole('button',{name:'Khung Locket'});
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button',{name:'Tổng quan'})[0]);
+    fireEvent.click(screen.getAllByRole('button',{name:'Khung Locket'})[1]);
+    expect(screen.getByTestId('locket-frames-page')).toBeInTheDocument();
+    view.unmount();
+  });
   it.each(['Locket Gold', 'Netflix', 'Locket Gold Pro 4 in 1'])('opens the central order history from %s', (section) => {
     renderDashboard();
     fireEvent.click(screen.getAllByRole('button', {name: section === 'Locket Gold Pro 4 in 1' ? /Locket Gold Pro 4 in 1/ : section})[0]);

@@ -9,6 +9,8 @@ import {usePurchaseGuide} from './PurchaseGuideProvider';
 import {currentGuideStep, guideDestination, guideFaq, guideSteps} from './steps';
 import {GuideSpotlight} from './GuideSpotlight';
 import type {GuideJourney} from './model';
+import {ProTrialOffer,PRO_TRIAL_DESTINATION,hasFreeTrialOffer} from '../proTrial/ProTrialOffer';
+import type {ProTrialStatus} from '../proTrial/useProTrial';
 
 function Sprite({expression = 'welcome', className = 'h-16 w-16'}: {expression?: 'welcome' | 'point' | 'waiting' | 'complete'; className?: string}) {
   const id = useId().replace(/:/g, '');
@@ -35,7 +37,7 @@ const choices: Array<{label: string; journey: GuideJourney; product: 'locket' | 
   {label: 'Mua key Netflix', journey: 'keyshop', product: 'netflix'},
 ];
 
-export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean; unavailable?: boolean;suppressDashboardWelcome?:boolean}> = ({authenticated, loading = false, unavailable = false,suppressDashboardWelcome=false}) => {
+export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean; unavailable?: boolean;suppressDashboardWelcome?:boolean;trialPromotion?:ProTrialStatus|null}> = ({authenticated, loading = false, unavailable = false,suppressDashboardWelcome=false,trialPromotion}) => {
   const guide = usePurchaseGuide();
   const {hasActiveOverlay} = useOverlay();
   const navigate = useNavigate();
@@ -52,6 +54,9 @@ export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean
   const welcomeAllowed = guide?.welcomeAllowed ?? false;
   const acknowledge = guide?.acknowledge;
   const busy = guide?.progress?.pendingPayment || guide?.progress?.uncertain;
+  const showTrial = isCustomerDashboard && !unavailable && !busy
+    && !['payment','review','completed'].includes(guide?.progress?.stage||'') && hasFreeTrialOffer(trialPromotion);
+  const openTrial = () => {guide?.acknowledge();setView(null);navigate(PRO_TRIAL_DESTINATION);};
   // Let already mounted dialogs register before opening an automatic welcome.
   useEffect(() => {setWelcomeReady(true);}, []);
   useEffect(() => {setView(null);setAnswer(null);}, [location.pathname, location.search]);
@@ -108,9 +113,13 @@ export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean
       canNext={guide.reached > state.step || progress?.orderStatus === 'completed'} onPrevious={() => guide.dispatch({type: 'previous'})}
       onNext={() => state.step === tour.length - 1 ? guide.finish() : guide.dispatch({type: 'next', allowed: guide.reached > state.step, last: tour.length - 1})}
       onDismiss={guide.dismiss} login={!authenticated ? () => goToAuth('login') : undefined} register={!authenticated ? () => goToAuth('register') : undefined}/>}
-    {!hasActiveOverlay && !showCoach && <motion.button type="button" aria-label="Mở tinh linh hướng dẫn" title="Hướng dẫn mua và hỗ trợ" onClick={() => {guide.acknowledge();setView('menu');}}
+    {!hasActiveOverlay && !showCoach && <motion.button type="button" aria-label="Mở tinh linh hướng dẫn" title={showTrial ? `Còn ${trialPromotion!.free_remaining}/2 suất dùng thử Pro miễn phí` : 'Hướng dẫn mua và hỗ trợ'} onClick={() => {guide.acknowledge();setView('menu');}}
       initial={reduceMotion ? false : {opacity: 0, y: 10}} animate={{opacity: 1, y: 0}}
-      className={`seasonal-companion fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-3 z-50 flex items-center gap-1 rounded-full border border-amber-200 bg-gradient-to-br from-white to-amber-100 shadow-lg shadow-amber-900/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 dark:border-amber-700 dark:from-zinc-800 dark:to-amber-950 md:bottom-5 md:right-6 ${compactLauncher?'h-[56px] w-[56px] justify-center !right-2 pr-0':'h-16 pr-4'}`}><Sprite expression={expression} className={compactLauncher?'h-[52px] w-[52px]':'h-16 w-16'}/><span className={compactLauncher?'sr-only':'text-left text-[11px] font-extrabold leading-4 text-amber-900 dark:text-amber-200'}>Tinh linh<small className="block text-[10px] font-medium text-zinc-500 dark:text-zinc-400">Hướng dẫn & hỗ trợ</small></span></motion.button>}
+      className={`seasonal-companion fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-3 z-50 flex items-center gap-1 rounded-full border border-amber-200 bg-gradient-to-br from-white to-amber-100 shadow-lg shadow-amber-900/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 dark:border-amber-700 dark:from-zinc-800 dark:to-amber-950 md:bottom-5 md:right-6 ${compactLauncher?'h-[56px] w-[56px] justify-center !right-2 pr-0':'h-16 pr-4'}`}>
+      <Sprite expression={expression} className={compactLauncher?'h-[52px] w-[52px]':'h-16 w-16'}/>
+      <span className={compactLauncher?'sr-only':'text-left text-[11px] font-extrabold leading-4 text-amber-900 dark:text-amber-200'}>Tinh linh<small className="block text-[10px] font-medium text-zinc-500 dark:text-zinc-400">{showTrial ? `Còn ${trialPromotion!.free_remaining} suất miễn phí` : 'Hướng dẫn & hỗ trợ'}</small></span>
+      {showTrial && <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">{trialPromotion!.free_remaining}</span>}
+    </motion.button>}
     {view && <ModalPortal isOpen onClose={() => setView(null)} className="max-w-md overflow-y-hidden" ariaLabelledBy={titleId}>
       <div className="flex shrink-0 items-center gap-2 border-b border-amber-100 bg-gradient-to-br from-amber-50 to-white p-3 dark:border-amber-900/40 dark:from-amber-950/30 dark:to-zinc-900 sm:gap-3 sm:p-4">
         <Sprite expression={expression} className={isWelcomePanel ? 'h-14 w-14 sm:h-16 sm:w-16' : 'h-10 w-10 sm:h-16 sm:w-16'}/>
@@ -121,6 +130,7 @@ export const GuideCompanion: React.FC<{authenticated: boolean; loading?: boolean
         <button aria-label="Đóng tinh linh" type="button" onClick={() => setView(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/70 text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-zinc-800"><X className="h-4 w-4"/></button>
       </div>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-4 sm:p-5">
+        {showTrial && (view==='dashboard' || view==='menu') && <ProTrialOffer status={trialPromotion} onOpen={openTrial}/>}
         {view === 'dashboard' && <>
           <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-300">Mình sẽ giúp bạn chọn đúng gói, kiểm tra thông tin trước khi mua và theo dõi đơn sau thanh toán.</p>
           <button type="button" onClick={() => setView('choose')} className="seasonal-action flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 text-sm font-extrabold text-zinc-950 hover:bg-amber-400"><BookOpen className="h-5 w-5"/>Hướng dẫn mình</button>

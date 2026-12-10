@@ -231,7 +231,7 @@ def _process_payment(payload: dict):
         current_app_instance=current_app._get_current_object(),
         recover_expired=recover_expired,
     )
-    if status in {"ok", "already_paid", "expired", "not_found"}:
+    if status in {"ok", "already_paid", "expired", "not_found", "review_needed"}:
         if status == "ok":
             current_app.logger.info(
                 "Settled SePay payment transaction_id=%s payment_id=%s purpose=%s",

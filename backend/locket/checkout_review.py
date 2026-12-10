@@ -48,6 +48,11 @@ def _serializer():
 
 
 def _digest(terms):
+    # Availability is informational; another free claim must not invalidate a
+    # still-free offer. Price, day and free/paid classification stay signed.
+    if terms.get('review', {}).get('trial'):
+        trial = {k:v for k,v in terms['review']['trial'].items() if k != 'free_remaining'}
+        terms = {**terms, 'review': {**terms['review'], 'trial': trial}}
     return hashlib.sha256(json.dumps(terms, sort_keys=True, ensure_ascii=False,
         separators=(",", ":")).encode("utf-8")).hexdigest()
 
@@ -90,7 +95,7 @@ def _price_fields(price, quote, coupon_code):
 
 
 def activation_terms(plan, method, platform, username, contact_zalo=None,
-                     contact_facebook=None, *, provider_uid=None, quote=None, coupon_code=None):
+                     contact_facebook=None, *, provider_uid=None, quote=None, coupon_code=None, trial=None):
     """Canonical commercial snapshot, with private identity/policy in the digest."""
     mode = db.resolve_plan_fulfillment(plan, platform)
     notices = []
@@ -121,6 +126,16 @@ def activation_terms(plan, method, platform, username, contact_zalo=None,
         "contact": {"zalo": contact_zalo or None, "facebook": contact_facebook or None},
         "features": [f for f in features if isinstance(f, str)], "notices": notices,
         **_price_fields(plan["price_vnd"], quote, coupon_code)}
+    if trial is not None:
+        from .pro_trial import RULE
+        review['trial'] = {k:trial[k] for k in ('is_free','day','free_remaining')}
+        notices[0] = ('Sau khi xác nhận nhận miễn phí, Admin liên hệ qua Zalo hoặc Facebook để xử lý đơn.'
+                      if trial['is_free'] else notices[0])
+        notices.extend([RULE, 'Mỗi ngày có 2 suất miễn phí, làm mới lúc 00:00 giờ Việt Nam.'])
+        if trial['is_free']:
+            review.update(total_vnd=0,total_coin=0,discount_vnd=5000)
+        else:
+            notices.append('Hôm nay đã đủ 2 suất miễn phí. Lượt dùng thử này có giá 5.000đ.')
     return {"review": review, "policy": {"plan_id": plan["id"], "product_id": plan.get("product_id"),
         "provider": plan.get("activation_provider") or "legacy_locket", "provider_category": plan.get("provider_category"),
         "recipient_uid": str(provider_uid).strip() if provider_uid else None,
@@ -179,11 +194,14 @@ def _activation_preview(conn, body, user):
         return None, error
     provider = plan.get("activation_provider")
     meta = None
+    trial = None
     if provider in ("lunakey", "manual_locket", "manual_locket_pro"):
         meta, error = _resolve_lunakey_purchase(plan, body, user["id"], read_only=True)
         if error:
             return None, error
         username = meta["username"]
+        from . import pro_trial
+        trial = pro_trial.offer(conn, plan, user['id'], username, body['method'], coupon_code=body.get('coupon_code'))
         error = _lunakey_duplicate_error(meta)
         if error:
             return None, error
@@ -200,7 +218,7 @@ def _activation_preview(conn, body, user):
         if not valid:
             raise PurchaseReviewError(err, message=msg)
     return activation_terms(plan, body["method"], platform, username, zalo, facebook,
-        provider_uid=meta["uid"] if meta else None, quote=quote, coupon_code=code), None
+        provider_uid=meta["uid"] if meta else None, quote=quote, coupon_code=code, trial=trial), None
 
 
 @bp.after_request

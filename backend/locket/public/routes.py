@@ -1173,6 +1173,19 @@ def list_plans():
     return jsonify({"success": True, "plans": plans})
 
 
+@bp.get('/api/pro-trial/status')
+@access_required
+def pro_trial_status():
+    from .. import pro_trial
+    trial = pro_trial.status(db.get_conn(), g.current_user['id'])
+    trial['available_plan_ids'] = [row['id'] for row in db.get_conn().execute('''SELECT id FROM plans
+        WHERE activation_provider='manual_locket_pro' AND service_type='locket'
+        AND price_vnd=5000 AND is_active=1 AND inventory_status='in_stock' ORDER BY sort_order,id''')]
+    response = jsonify(success=True, trial=trial)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 # ---- LunaKey Provider Lookup ----
 
 @bp.route("/api/locket/lookup", methods=["POST"])
@@ -1606,6 +1619,7 @@ def create_plan_payment():
                                    activation_terms, read_review, review_enabled, verify_review)
     try:
         conn.execute("BEGIN IMMEDIATE")
+        now = time.time()
         replay = _plan_payment_replay(user_id, plan_id, platform, coupon_code, idempotency_key, request_fingerprint, body=body)
         if replay is not None:
             conn.execute("COMMIT")
@@ -1616,6 +1630,10 @@ def create_plan_payment():
             raise PurchaseReviewError("plan_unavailable")
         activation_sale_block(plan, g.current_user)
         read_review(body.get("review_token"), user_id)
+
+        from .. import pro_trial
+        trial_offer = pro_trial.offer(conn, plan, user_id, username, 'qr', coupon_code=coupon_code, now=now)
+        pro_trial.verify_trial_review(body.get('review_token'), trial_offer)
 
         if provider == "manual_locket_pro":
             # Recheck after acquiring the write lock: a paid order may have
@@ -1652,7 +1670,7 @@ def create_plan_payment():
         if review_enabled(body.get("review_token")):
             verify_review(body.get("review_token"), user_id, activation_terms(plan, "qr", platform,
                 username, contact_zalo, contact_facebook, provider_uid=provider_meta["uid"] if provider_meta else None,
-                quote=quote, coupon_code=coupon_code))
+                quote=quote, coupon_code=coupon_code, trial=trial_offer))
         if ((plan.get("activation_provider") or "legacy_locket") != provider
                 or db.resolve_plan_fulfillment(plan, platform) != mode):
             raise PurchaseReviewError("PURCHASE_REVIEW_CHANGED", 409)
@@ -1745,6 +1763,7 @@ def create_plan_payment():
             ),
         )
         act_id = act_cursor.lastrowid
+        pro_trial.stamp(conn, act_id, trial_offer)
         from ..spotify_service import stamp_order
         stamp_order(conn, act_id, plan)
 
@@ -1940,6 +1959,7 @@ def cancel_payment(payment_code):
 @access_required
 def renew_payment(payment_code):
     """Renew an expired or cancelled payment order by issuing fresh transfer code and QR."""
+    from ..checkout_review import PurchaseReviewError
     if not validate_csrf():
         return jsonify({
             "success": False,
@@ -2061,6 +2081,11 @@ def renew_payment(payment_code):
         if db.payment_module_retired(conn, dict(fresh)):
             conn.execute("ROLLBACK")
             return jsonify(success=False, error="module_retired", msg="Module has been retired from new sales."), 409
+
+        trial_order = conn.execute('SELECT * FROM activation_orders WHERE payment_order_id=?', (fresh['id'],)).fetchone()
+        if trial_order and trial_order['is_pro_trial']:
+            from .. import pro_trial
+            pro_trial.ensure_eligible(conn, owner_user_id, trial_order['locket_username'], now=now, exclude_order=trial_order['id'])
 
         # Replays above retain their historical response. Issuing a NEW QR for
         # a retired provider would accept money that its disabled worker cannot
@@ -2196,6 +2221,10 @@ def renew_payment(payment_code):
         new_pay["bank_config"] = bank_cfg
 
         return _renew_success_response(new_pay)
+    except PurchaseReviewError as exc:
+        if conn.in_transaction:
+            conn.execute('ROLLBACK')
+        return jsonify(success=False, error=exc.code, msg=exc.message), exc.status
     except payment_service.PaymentCodePoolExhaustedError:
         try:
             conn.execute("ROLLBACK")

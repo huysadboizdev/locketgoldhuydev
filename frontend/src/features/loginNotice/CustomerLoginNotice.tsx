@@ -11,10 +11,12 @@ import {fetchLoginNotice} from './api';
 import {claimNotice,noticeSeen} from './session';
 import {savePendingOffer} from './offer';
 import type {LoginNotice} from './types';
+import {ProTrialOffer,PRO_TRIAL_DESTINATION} from '../proTrial/ProTrialOffer';
+import type {ProTrialStatus} from '../proTrial/useProTrial';
 import './loginNotice.css';
 
 const money=(amount:number)=>new Intl.NumberFormat('vi-VN').format(amount)+'đ';
-export function CustomerLoginNotice({enabled,unavailable=false}:{enabled:boolean;unavailable?:boolean}) {
+export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{enabled:boolean;unavailable?:boolean;trialPromotion?:ProTrialStatus|null}) {
   const {user,isAuthenticated,isLoading,loginSessionId}=useAuth();
   const {hasAuthToast}=useToast();const {hasBlockingDialog}=useOverlay();
   const guide=usePurchaseGuide();const location=useLocation();const navigate=useNavigate();
@@ -113,6 +115,7 @@ export function CustomerLoginNotice({enabled,unavailable=false}:{enabled:boolean
       </div><button type="button" className="login-notice-close" aria-label="Đóng lời chào" onClick={close}><X size={20}/></button>
       <span className="login-notice-eyebrow">Một lời chào dành cho bạn</span><h2 id="login-notice-title">{notice.title}</h2></header>
       <div className="login-notice-body"><p className="login-notice-message">{notice.message}</p>
+      <ProTrialOffer status={trialPromotion} onOpen={()=>{close();navigate(PRO_TRIAL_DESTINATION);}}/>
       {coupon&&<section className="login-notice-coupon" aria-label="Ưu đãi dành cho bạn"><div className="login-notice-offer-title"><Ticket size={18}/><strong>{coupon.discount_type==='percent'?`Giảm ${coupon.discount_value}%`:`Giảm ${money(coupon.discount_value)}`}</strong></div>
         <div className="login-notice-code-row"><code>{coupon.code}</code><button type="button" onClick={()=>void copy()} aria-label="Sao chép mã giảm giá">{copied?<Check size={17}/>:<Copy size={17}/>}<span>{copied?'Đã chép':'Sao chép'}</span></button></div>
         <p>{coupon.name}</p><p>Áp dụng gói dịch vụ Pro phù hợp · Đơn từ {money(coupon.min_order_vnd)}{coupon.max_discount_vnd?` · Giảm tối đa ${money(coupon.max_discount_vnd)}`:''}.</p>

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { Navigate, Routes, Route } from 'react-router-dom';
+import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { HomePage } from './pages/HomePage';
 import { MaintenanceScreen } from './components/common/MaintenanceScreen';
 import { useSiteSettings } from './hooks/useSiteSettings';
@@ -12,6 +12,8 @@ import {CustomerLoginNotice} from './features/loginNotice/CustomerLoginNotice';
 import {PurchaseGuideProvider} from './features/purchaseGuide/PurchaseGuideProvider';
 import {GuideCompanion} from './features/purchaseGuide/GuideCompanion';
 import { SeasonalProvider } from './features/seasonal/SeasonalProvider';
+import {useProTrial} from './features/proTrial/useProTrial';
+import {usePurchaseGuide} from './features/purchaseGuide/PurchaseGuideProvider';
 
 const TrackOrderPage = lazy(() =>
   import('./components/track/TrackOrderPage').then((m) => ({ default: m.TrackOrderPage }))
@@ -84,12 +86,19 @@ function AppContent() {
   const { isMaintenance, maintenanceMessage, isBackendOffline, settings, retry, loading:siteSettingsLoading } = useSiteSettings();
   const {user, isLoading} = useAuth();
   const allowAdmin = settings?.maintenance?.allow_admin !== false;
+  const location = useLocation();
+  const progress = usePurchaseGuide()?.progress;
+  const isDashboard = location.pathname === '/dashboard' || location.pathname.startsWith('/dashboard/');
+  const trialEnabled = !!user && isDashboard && !isLoading && !siteSettingsLoading && !isMaintenance && !isBackendOffline
+    && !progress?.pendingPayment && !progress?.uncertain && !['payment','review','completed'].includes(progress?.stage||'');
+  const trial = useProTrial(trialEnabled,user?.id);
+  const trialPromotion = trialEnabled ? trial.status : null;
 
   return (
     <SeasonalProvider settings={settings?.seasonal} refresh={retry}>
-      <GlobalAnnouncementPopup settings={settings}/>
-      {settings?.login_notice?.enabled===true && <CustomerLoginNotice enabled unavailable={siteSettingsLoading || isMaintenance || isBackendOffline}/>}
-      <GuideCompanion authenticated={!!user} loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline} suppressDashboardWelcome={settings?.login_notice?.enabled===true}/>
+      <GlobalAnnouncementPopup settings={settings} trialPromotion={trialPromotion}/>
+      {settings?.login_notice?.enabled===true && <CustomerLoginNotice enabled unavailable={siteSettingsLoading || isMaintenance || isBackendOffline} trialPromotion={trialPromotion}/>}
+      <GuideCompanion authenticated={!!user} loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline} suppressDashboardWelcome={settings?.login_notice?.enabled===true} trialPromotion={trialPromotion}/>
       <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route

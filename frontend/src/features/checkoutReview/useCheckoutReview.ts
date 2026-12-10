@@ -15,7 +15,9 @@ const empty: ReviewState = {open: false, loading: false, submitting: false, revi
 function validReview(review: PurchaseReview, draft: PurchaseDraft) {
   return review && typeof review.review_token === 'string' && review.review_token.length > 0
     && review.source === draft.source && review.method === draft.method
-    && Number.isSafeInteger(review.total_vnd) && review.total_vnd >= 1000
+    && Number.isSafeInteger(review.total_vnd) && (review.total_vnd >= 1000
+      || (review.total_vnd === 0 && review.source === 'activation' && review.method === 'coin'
+        && review.trial?.is_free === true && review.original_vnd === 5000 && review.discount_vnd === 5000))
     && Number.isSafeInteger(review.total_coin) && review.total_coin * 1000 === review.total_vnd
     && Number.isSafeInteger(review.original_vnd) && Number.isSafeInteger(review.discount_vnd)
     && review.discount_vnd >= 0 && review.original_vnd - review.discount_vnd === review.total_vnd

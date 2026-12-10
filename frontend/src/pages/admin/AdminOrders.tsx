@@ -43,6 +43,7 @@ export const AdminOrders: React.FC = () => {
   const [pages, setPages] = useState(1);
   const [limit] = useState(10);
   const [manualPendingCount, setManualPendingCount] = useState<number>(0);
+  const [trialRemaining, setTrialRemaining] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [platformFilter, setPlatformFilter] = useState('');
@@ -126,6 +127,7 @@ export const AdminOrders: React.FC = () => {
       if (!ticket.isCurrent()) return;
       if (res.success) {
         setOrders(res.items);
+        setTrialRemaining(res.trial_today?.free_remaining ?? null);
         setTotal(res.pagination.total);
         const nextPages = Math.max(1, res.pagination.pages);
         setPages(nextPages);
@@ -303,6 +305,7 @@ export const AdminOrders: React.FC = () => {
 
   return (
     <div className="admin-page space-y-6">
+      {trialRemaining !== null && <p className="rounded-xl border border-emerald-500/30 p-3 text-sm text-emerald-700 dark:text-emerald-300">Dùng thử Pro hôm nay: đã cấp {2 - trialRemaining}/2 suất miễn phí · Còn {trialRemaining}/2 suất · Làm mới 00:00 giờ Việt Nam.</p>}
       {/* Manual Pending Alert Banner */}
       {manualPendingCount > 0 && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 backdrop-blur-md">
@@ -543,7 +546,7 @@ export const AdminOrders: React.FC = () => {
                           ? `${ord.price_coin_snapshot} Coin`
                           : `${new Intl.NumberFormat('vi-VN').format(ord.price_vnd_snapshot)} đ`}
                       </div>
-                      <div className="text-[10px] text-zinc-500 uppercase">{ord.payment_method}</div>
+                      <div className="text-[10px] text-zinc-500 uppercase">{ord.is_free_trial ? 'Dùng thử miễn phí' : ord.is_pro_trial ? 'Dùng thử trả phí · ' + ord.payment_method : ord.payment_method}</div>
                     </td>
                     <td data-label="Trạng thái" className="py-3.5 px-4">
                       <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(ord.status)}`}>
@@ -854,7 +857,7 @@ export const AdminOrders: React.FC = () => {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <span className="text-zinc-500">Phương thức: </span>
-                  <span className="font-semibold text-zinc-200 uppercase">{detailOrder.payment_method}</span>
+                  <span className="font-semibold text-zinc-200 uppercase">{detailOrder.is_free_trial ? 'Dùng thử miễn phí' : detailOrder.is_pro_trial ? 'Dùng thử trả phí · ' + detailOrder.payment_method : detailOrder.payment_method}</span>
                 </div>
                 <div>
                   <span className="text-zinc-500">Giá: </span>
