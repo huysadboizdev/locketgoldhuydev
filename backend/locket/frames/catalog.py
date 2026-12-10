@@ -24,6 +24,13 @@ def image_path(sha):
     return root/(sha+'.png')
 
 
+def resolve_image_path(sha):
+    """Prefer persistent overrides; ship default PNGs with the application."""
+    runtime = image_path(sha)
+    bundled = Path(__file__).resolve().with_name('assets') / (sha + '.png')
+    return runtime if runtime.is_file() or not bundled.is_file() else bundled
+
+
 def image_url(sha):
     image_path(sha)
     return '/api/frames/images/'+sha+'.png'

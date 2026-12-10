@@ -29,9 +29,9 @@ def catalog():
 
 @bp.get("/frames/images/<checksum>.png")
 def frame_image(checksum):
-    from .catalog import image_path
+    from .catalog import resolve_image_path
     try:
-        path = image_path(checksum)
+        path = resolve_image_path(checksum)
     except ValueError:
         raise service.FrameError("not_found", "Không tìm thấy ảnh khung.", 404)
     if not storage.checksum_referenced(checksum) or not path.is_file():
