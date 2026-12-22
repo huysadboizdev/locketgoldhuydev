@@ -28,7 +28,7 @@ export function ProRecipientForm({ value, onChange, onContinue, onBack }: {
           aria-invalid={!!error} aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
           className="w-full rounded-2xl border border-zinc-300 bg-white py-3 pl-10 pr-4 text-sm text-zinc-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" />
       </div>
-      <p id={`${id}-hint`} className="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400">Chỉ cần điền tài khoản nhận Pro 4 in 1. Admin sẽ xử lý sau khi thanh toán được xác nhận.</p>
+      <p id={`${id}-hint`} className="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400">Chỉ cần điền tài khoản nhận Pro 6 in 1. Admin sẽ xử lý sau khi thanh toán được xác nhận.</p>
       {error && <p id={`${id}-error`} role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
       {normalized && <p className="mt-3 flex items-start gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /><span className="min-w-0 break-all">Thông tin sẽ gửi cho admin: <strong>{normalized}</strong></span></p>}
     </div>

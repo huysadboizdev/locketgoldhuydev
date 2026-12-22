@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Apple, Coins, Crown, Image, LayoutDashboard, MessageSquareHeart, MoreHorizontal, ShoppingBag, Tv, User, X, Zap} from 'lucide-react';
+import {Apple, Coins, Crown, Gift, Image, LayoutDashboard, MessageSquareHeart, MoreHorizontal, ShoppingBag, Tv, User, X, Zap} from 'lucide-react';
 import type {DashboardTab} from '../../pages/DashboardPage';
 import {ModalPortal} from '../common/ModalPortal';
 import {ThemeToggle} from './ThemeToggle';
@@ -7,10 +7,11 @@ import {ThemeToggle} from './ThemeToggle';
 const primary = [
   {tab: 'overview', label: 'Tổng quan', short: 'Tổng quan', icon: LayoutDashboard},
   {tab: 'locket', label: 'Locket Gold', short: 'Gold', icon: Crown},
-  {tab: 'wizard', label: 'Locket Gold Pro 4 in 1', short: 'Pro 4 in 1', icon: Zap},
+  {tab: 'wizard', label: 'Locket Gold Pro 6 in 1', short: 'Pro 6 in 1', icon: Zap},
   {tab: 'orders', label: 'Đơn hàng', short: 'Đơn hàng', icon: ShoppingBag},
 ] as const;
 const secondary = [
+  {tab: 'referrals', label: 'Giới thiệu bạn bè', icon: Gift},
   {tab: 'frames', label: 'Khung Locket', icon: Image},
   {tab: 'netflix', label: 'Netflix', icon: Tv},
   {tab: 'wallet', label: 'Ví Coin & Nạp', icon: Coins},

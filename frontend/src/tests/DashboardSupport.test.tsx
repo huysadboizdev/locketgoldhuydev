@@ -81,15 +81,15 @@ describe('dashboard support launcher', () => {
     expect(screen.getByTestId('locket-frames-page')).toBeInTheDocument();
     view.unmount();
   });
-  it.each(['Locket Gold', 'Netflix', 'Locket Gold Pro 4 in 1'])('opens the central order history from %s', (section) => {
+  it.each(['Locket Gold', 'Netflix', 'Locket Gold Pro 6 in 1'])('opens the central order history from %s', (section) => {
     renderDashboard();
-    fireEvent.click(screen.getAllByRole('button', {name: section === 'Locket Gold Pro 4 in 1' ? /Locket Gold Pro 4 in 1/ : section})[0]);
+    fireEvent.click(screen.getAllByRole('button', {name: section === 'Locket Gold Pro 6 in 1' ? /Locket Gold Pro 6 in 1/ : section})[0]);
     fireEvent.click(screen.getByRole('button', {name: 'Xem tất cả đơn hàng'}));
     expect(screen.getByTestId('orders-history-hub')).toBeInTheDocument();
   });
   it('distinguishes Locket key, manual Pro and Netflix in navigation', () => {
     renderDashboard();
-    expect(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})).toHaveLength(2);
+    expect(screen.getAllByRole('button', {name: /Locket Gold Pro 6 in 1/})).toHaveLength(2);
     expect(screen.getAllByRole('button', {name: 'Locket Gold'})).toHaveLength(2);
     expect(screen.getAllByRole('button', {name: 'Netflix'})).toHaveLength(1);
     expect(screen.queryByRole('button', {name: 'Netflix & Locket key'})).not.toBeInTheDocument();
@@ -107,7 +107,7 @@ describe('dashboard support launcher', () => {
 
   it.each([0, 1])('opens only Pro from navigation button %i', (index) => {
     renderDashboard();
-    fireEvent.click(screen.getAllByRole('button', {name: /Locket Gold Pro 4 in 1/})[index]);
+    fireEvent.click(screen.getAllByRole('button', {name: /Locket Gold Pro 6 in 1/})[index]);
     expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-service-scope', 'pro');
     expect(screen.getByTestId('wizard-catalog')).toHaveAttribute('data-include-locket-keys', 'false');
     expect(screen.queryByTestId('keyshop-section')).not.toBeInTheDocument();

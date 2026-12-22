@@ -1,0 +1,14 @@
+import {apiClient} from '../../api/client';
+import type {Invitee, LedgerEntry, Page, Redemption, RedemptionAction, RedemptionMonths, ReferralConfig, ReferralSummary, ReferralUser, RewardCatalogProduct, RewardPlan} from './types';
+const options = {cache: 'no-store'} as const;
+const query = (page: number, size: number) => `limit=${size}&offset=${page * size}`;
+export const fetchReferral = () => apiClient<{success: boolean; referral: ReferralSummary}>('/api/referrals/me', options);
+export const fetchInvitees = (page = 0, size = 10) => apiClient<Page<Invitee>>(`/api/referrals/invitees?${query(page, size)}`, options);
+export const fetchLedger = (page = 0, size = 10) => apiClient<Page<LedgerEntry>>(`/api/referrals/ledger?${query(page, size)}`, options);
+export const fetchRedemptions = (page = 0, size = 10) => apiClient<Page<Redemption>>(`/api/referrals/redemptions?${query(page, size)}`, options);
+export const createRedemption = (payload: {recipient?: string; idempotency_key: string; months?: RedemptionMonths; plan_code?: string}) => apiClient<{success: boolean; redemption: Redemption}>('/api/referrals/redemptions', {method: 'POST', body: JSON.stringify(payload)});
+export const fetchReferralConfig = () => apiClient<{success: boolean; config: ReferralConfig; plans?: RewardPlan[]; products?: RewardCatalogProduct[]}>('/api/admin/referrals/config', options);
+export const saveReferralConfig = (config: Pick<ReferralConfig, 'enabled' | 'redemption_enabled'> & Partial<Pick<ReferralConfig, 'reward_plan_id' | 'reward_source'>>) => apiClient<{success: boolean; config: ReferralConfig}>('/api/admin/referrals/config', {method: 'PUT', body: JSON.stringify(config)});
+export const fetchAdminRedemptions = (page = 0, status = '', q = '') => apiClient<Page<Redemption>>(`/api/admin/referrals/redemptions?${query(page, 10)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`, options);
+export const fetchReferralUsers = (page = 0, q = '') => apiClient<Page<ReferralUser>>(`/api/admin/referrals/users?${query(page, 10)}&q=${encodeURIComponent(q)}`, options);
+export const transitionRedemption = (id: number, action: RedemptionAction, note: string) => apiClient<{success: boolean; redemption: Redemption}>(`/api/admin/referrals/redemptions/${id}/${action}`, {method: 'POST', body: JSON.stringify({note})});

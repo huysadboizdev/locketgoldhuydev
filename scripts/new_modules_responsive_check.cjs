@@ -8,7 +8,7 @@ const base = process.env.ADMIN_PREVIEW_URL || 'http://localhost:3000';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'locket-new-responsive-'));
 const now = Math.floor(Date.now() / 1000);
 const longName = 'responsive_long_customer_name_0123456789';
-const pro = {id:9,name:'Locket Gold Pro 4 in 1 · Gói kiểm tra',slug:'responsive-pro',duration_days:365,price_vnd:100000,
+const pro = {id:9,name:'Locket Gold Pro 6 in 1 · Gói kiểm tra',slug:'responsive-pro',duration_days:365,price_vnd:100000,
   price_coin:100,features:['Quyền lợi do admin nhập','Thông tin kiểm tra trên màn hình nhỏ'],supported_platforms:'ios',service_type:'locket',
   activation_provider:'manual_locket_pro',ios_fulfillment_mode:'manual_contact',android_fulfillment_mode:'disabled',inventory_status:'in_stock',is_active:1};
 const manual = {id:101,user_id:2,plan_name_snapshot:pro.name,product_id_snapshot:'fixture',duration_days_snapshot:365,price_vnd_snapshot:100000,

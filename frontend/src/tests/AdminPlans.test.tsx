@@ -48,7 +48,7 @@ describe('AdminPlans create modal', () => {
     const service = screen.getByLabelText('Dịch vụ');
     const proOption = service.querySelector('option[value="manual_locket_pro"]');
     expect(proOption).not.toBeNull();
-    expect(proOption).toHaveTextContent('Locket Gold Pro 4 in 1');
+    expect(proOption).toHaveTextContent('Locket Gold Pro 6 in 1');
     fireEvent.change(service, {target: {value: 'manual_locket_pro'}});
     expect(service).toHaveValue('manual_locket_pro');
     expect(screen.getByLabelText('Nguồn kích hoạt (Provider)')).toHaveValue('manual_locket_pro');

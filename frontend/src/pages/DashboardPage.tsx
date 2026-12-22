@@ -19,6 +19,7 @@ import { WalletView } from './dashboard/WalletView';
 import { OrdersView } from './dashboard/OrdersView';
 import { FeedbackView } from './dashboard/FeedbackView';
 import {LocketFrames} from '../features/locketFrames/LocketFrames';
+import {ReferralView} from '../features/referrals/ReferralView';
 import { ThemeToggle } from '../components/layout/ThemeToggle';
 import {DashboardMobileNavigation} from '../components/layout/DashboardMobileNavigation';
 import {usePurchaseGuide} from '../features/purchaseGuide/PurchaseGuideProvider';
@@ -43,11 +44,12 @@ import {
   Tv,
   Crown,
   Image,
+  Gift,
 } from 'lucide-react';
 
-export type DashboardTab = 'overview' | 'wizard' | 'frames' | 'locket' | 'netflix' | 'wallet' | 'orders' | 'dns' | 'feedback' | 'account';
+export type DashboardTab = 'overview' | 'wizard' | 'frames' | 'locket' | 'netflix' | 'wallet' | 'orders' | 'dns' | 'feedback' | 'account' | 'referrals';
 
-const DASHBOARD_TABS: DashboardTab[] = ['overview', 'wizard', 'frames', 'locket', 'netflix', 'wallet', 'orders', 'dns', 'feedback', 'account'];
+const DASHBOARD_TABS: DashboardTab[] = ['overview', 'wizard', 'frames', 'locket', 'netflix', 'wallet', 'orders', 'dns', 'feedback', 'account', 'referrals'];
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -339,11 +341,16 @@ export const DashboardPage: React.FC = () => {
           >
             <div className="flex items-center gap-2.5">
               <Zap className="h-4 w-4" />
-              <span>Locket Gold Pro 4 in 1</span>
+              <span>Locket Gold Pro 6 in 1</span>
             </div>
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold">
               HOT
             </span>
+          </button>
+
+          <button type="button" onClick={() => handleTabChange('referrals')}
+            className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition-all ${activeTab === 'referrals' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'}`}>
+            <Gift className="h-4 w-4"/><span>Giới thiệu bạn bè</span>
           </button>
 
           <button type="button" onClick={()=>handleTabChange('frames')}
@@ -485,6 +492,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {activeTab === 'frames' && <LocketFrames/>}
+          {activeTab === 'referrals' && <ReferralView key={user?.id}/>}
 
           {activeTab === 'wallet' && (
             <WalletView

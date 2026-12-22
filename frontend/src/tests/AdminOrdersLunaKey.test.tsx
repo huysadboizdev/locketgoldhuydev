@@ -148,7 +148,7 @@ describe('AdminOrders LunaKey provider actions', () => {
       service_type: 'locket', activation_provider: 'manual_locket_pro',
     })));
     const dialog = await openDetail();
-    expect(dialog).toHaveTextContent('Locket Gold Pro 4 in 1');
+    expect(dialog).toHaveTextContent('Locket Gold Pro 6 in 1');
     expect(dialog).not.toHaveTextContent('gửi DNS');
   });
   it('shows the verified Locket username alongside manual DNS contact details', async () => {

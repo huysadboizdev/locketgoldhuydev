@@ -16,12 +16,14 @@ import {
   ExternalLink,
   X,
   Image,
+  Gift,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export type AdminTab =
   | 'overview'
   | 'users'
+  | 'referrals'
   | 'orders'
   | 'frame-requests'
   | 'payments'
@@ -67,6 +69,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: PackageCheck,
     },
     {id:'frame-requests' as AdminTab,label:'Yêu cầu đổi khung',icon:Image},
+    {id:'referrals' as AdminTab,label:'Giới thiệu & thưởng',icon:Gift},
     {
       id: 'payments' as AdminTab,
       label: 'Giao dịch',
@@ -119,7 +122,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   ];
 
   const groups: { id: string; label: string; tabs: AdminTab[] }[] = [
-    { id: 'operations', label: 'Vận hành', tabs: ['overview', 'users', 'orders', 'frame-requests', 'payments', 'queue'] },
+    { id: 'operations', label: 'Vận hành', tabs: ['overview', 'users', 'orders', 'frame-requests', 'referrals', 'payments', 'queue'] },
     { id: 'catalog', label: 'Danh mục', tabs: ['netflix', 'plans', 'coupons', 'reviews', 'creators'] },
     { id: 'system', label: 'Hệ thống', tabs: ['system', 'audit-logs'] },
   ];

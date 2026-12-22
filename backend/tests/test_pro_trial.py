@@ -86,6 +86,10 @@ def test_midnight_resets_slots_but_not_lifetime_use(shop, trial):
     admin_auth = shop.authenticated_client(shop.admin_id)
     before = datetime(2026, 12, 10, 16, 59, 59, tzinfo=timezone.utc).timestamp()
     with patch('time.time', return_value=before):
+        # Sign CSRF cookies under the test clock; real-date cookies may be future-dated.
+        for client, headers in [(shop.client, shop.headers), other_auth, admin_auth]:
+            with client.session_transaction() as session:
+                session['csrf_token'] = headers['X-CSRF-Token']
         response, _ = buy(shop, trial)
         assert response.status_code == 200
         exhaust_response, _ = buy(shop, trial, auth=other_auth, username='second')
@@ -283,6 +287,9 @@ def test_waiting_for_write_lock_across_midnight_rechecks_the_day(shop, trial):
     before = datetime(2026,12,10,16,59,59,tzinfo=timezone.utc).timestamp()
     clock = [before]
     with patch('time.time',side_effect=lambda: clock[0]):
+        # Keep Flask's signed CSRF cookie on the same clock as the midnight scenario.
+        with shop.client.session_transaction() as session:
+            session['csrf_token'] = shop.headers['X-CSRF-Token']
         token = review(shop,trial).get_json()['review']['review_token']
         connection = shop.db.get_conn()
         class DelayedConnection:

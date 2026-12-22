@@ -60,7 +60,7 @@ describe('OrdersView LunaKey tracking', () => {
       fulfillment_mode_snapshot: 'manual_contact', status: 'completed', contact_zalo: '0912345678' })]);
     renderOrders();
     const dialog = await openFirstDetail();
-    expect(dialog).toHaveTextContent('Locket Gold Pro 4 in 1');
+    expect(dialog).toHaveTextContent('Locket Gold Pro 6 in 1');
     expect(dialog).toHaveTextContent('Admin đã xác nhận gửi link DNS');
     const guide = within(dialog).getByRole('region', {name: 'Hướng dẫn cài đặt Pro'});
     expect(guide).toHaveTextContent('Mở link DNS admin gửi bằng Safari');

@@ -134,6 +134,7 @@ export async function registerApi(data: {
   username: string;
   display_name?: string;
   password: string;
+  referral_code?: string;
 }): Promise<AuthResponse> {
   return apiClient<AuthResponse>('/api/auth/register', {
     method: 'POST',
@@ -158,10 +159,10 @@ export async function loginApi(data: {
 /**
  * Đăng nhập hoặc đăng ký bằng Google ID token
  */
-export async function loginWithGoogleApi(credential: string): Promise<AuthResponse> {
+export async function loginWithGoogleApi(credential: string, referralCode?: string): Promise<AuthResponse> {
   return apiClient<AuthResponse>('/api/auth/google', {
     method: 'POST',
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ credential, referral_code: referralCode }),
   });
 }
 

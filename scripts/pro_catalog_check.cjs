@@ -7,8 +7,8 @@ const stress=process.argv.includes('--stress');
 const responsive=process.argv.includes('--responsive');
 const allPopular=process.argv.includes('--all-popular');
 const viewportHeights={320:568,360:800,375:812,390:844,412:915,430:932,568:320,600:960,768:1024,812:375,820:1180,844:390,1024:768,1180:820,1280:720,1366:768,1440:900,1536:960,1904:926};
-const features=['Quay video 30 giây có mic','Up ảnh, video từ bộ sưu tập','Khung widget tự chọn','Photobooth miễn phí','Filter AI 9999 lượt/ngày','Quà tặng kèm theo','Tặng Spotify Premium','Tặng YouTube Premium','Tặng SoundCloud Go+','Tặng Wink VIP'];
-const plans=[['Dùng Thử',1,5000],['1 Năm',365,100000],['Gói dài hạn',4000,160000]].map(([name,days,price],index)=>({id:9+index,name:'Locket Gold Pro 4 in 1 '+name,slug:'pro-fixture-'+index,duration_days:days,price_vnd:price,price_coin:price/1000,service_type:'locket',activation_provider:'manual_locket_pro',supported_platforms:'ios',ios_fulfillment_mode:'manual_contact',android_fulfillment_mode:'disabled',inventory_status:'in_stock',is_active:true,is_popular:allPopular||index===1,features}));
+const features=['Quay video 30 giây có mic','Up ảnh, video từ bộ sưu tập','Khung widget tự chọn','Photobooth miễn phí','Filter AI 9999 lượt/ngày','Quà tặng kèm theo','Tặng Spotify Premium','Tặng YouTube Premium','Tặng SoundCloud Go+','Tặng Wink VIP','Tặng Meitu VIP'];
+const plans=[['Dùng Thử',1,5000],['1 Năm',365,100000],['Gói dài hạn',4000,160000]].map(([name,days,price],index)=>({id:9+index,name:'Locket Gold Pro 6 in 1 '+name,slug:'pro-fixture-'+index,duration_days:days,price_vnd:price,price_coin:price/1000,service_type:'locket',activation_provider:'manual_locket_pro',supported_platforms:'ios',ios_fulfillment_mode:'manual_contact',android_fulfillment_mode:'disabled',inventory_status:'in_stock',is_active:true,is_popular:allPopular||index===1,features}));
 const ordinaryPlan={...plans[0],id:20,name:'Ordinary manual Gold fixture',activation_provider:'legacy',is_popular:false};
 const ordinaryKey={plan:'gold-fixture',product:'locket',name:'Ordinary Gold API fixture',months:1,price:15000,stock:10,available:true};
 if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách có nhu cầu sử dụng nhiều ứng dụng';plans[1].short_description='Mô tả dài do admin nhập để khách kiểm tra đầy đủ thông tin trước khi thanh toán. '.repeat(6);features.push('Ghi chú riêng '+ 'NoiDungRatDaiKhongCoKhoangTrang'.repeat(8));}
@@ -54,7 +54,7 @@ if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách 
         await page.getByRole('button',{name:'Locket Gold',exact:true}).click();
         await page.getByRole('heading',{name:ordinaryKey.name,exact:true}).waitFor();
         assert.equal(await cards.count(),0);
-        await page.getByRole('button',{name:/Locket Gold Pro 4 in 1/}).click();
+        await page.getByRole('button',{name:/Locket Gold Pro 6 in 1/}).click();
         await assertProOnly();assert(new URL(page.url()).searchParams.get('service')==='pro');
       }
       if(stress)await page.addStyleTag({content:':root{font-size:200%!important}'});
@@ -91,7 +91,7 @@ if(stress){plans[1].name+=' — Gói quyền lợi mở rộng dành cho khách 
           const dismiss=await modal.getByRole('button',{name:'Đóng cửa sổ chi tiết gói',exact:true}).evaluate(el=>{const r=el.getBoundingClientRect();return{top:r.top,bottom:r.bottom,height:innerHeight,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};});
           assert(dismiss.top>=0&&dismiss.bottom<=dismiss.height+1&&dismiss.hit,'Close action must remain visible with long content: '+JSON.stringify(dismiss));
           if(stress){const body=await modal.locator('.plan-details-body').evaluate(el=>({height:el.clientHeight,scroll:el.scrollHeight}));assert(body.height>=64&&body.scroll>body.height,'Long content needs a usable scrolling region: '+JSON.stringify(body));}
-          for(const name of ['Spotify','YouTube','SoundCloud','Wink'])assert.equal(await modal.getByRole('img',{name,exact:true}).count(),1);
+          for(const name of ['Spotify','YouTube','SoundCloud','Wink','Meitu'])assert.equal(await modal.getByRole('img',{name,exact:true}).count(),1);
           await modal.getByRole('button',{name:/chọn gói này/i}).scrollIntoViewIfNeeded();
           const action=await modal.getByRole('button',{name:/chọn gói này/i}).evaluate(el=>{const r=el.getBoundingClientRect();return{top:r.top,bottom:r.bottom,height:innerHeight,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};});
           assert(action.top>=0&&action.bottom<=action.height+1&&action.hit,'Purchase action must remain reachable: '+JSON.stringify(action));

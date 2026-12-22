@@ -82,6 +82,8 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(admin_api_bp)
     app.register_blueprint(auth_bp)
+    from .referral_routes import bp as referral_bp
+    app.register_blueprint(referral_bp)
     app.register_blueprint(reviews_bp)
     app.register_blueprint(creators_bp)
     app.register_blueprint(sepay_webhook_bp)

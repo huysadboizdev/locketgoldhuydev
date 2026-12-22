@@ -23,6 +23,7 @@ from flask import Blueprint, jsonify, make_response, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
+from .referrals import ReferralError
 from .token_auth import (
     ACCESS_TOKEN_TTL_SECONDS,
     access_required,
@@ -174,7 +175,7 @@ def register():
         }), 403)
         return add_no_store_headers(resp)
 
-    data = _read_auth_body("email", "username", "display_name", "password")
+    data = _read_auth_body("email", "username", "display_name", "password", "referral_code")
     if data is None:
         return _invalid_auth_body()
     email = (data.get("email") or "").strip().lower()
@@ -238,7 +239,10 @@ def register():
             username=username,
             display_name=display_name,
             password_hash=password_hash,
+            referral_code=data.get('referral_code'),
         )
+    except ReferralError as e:
+        return add_no_store_headers(make_response(jsonify(success=False,error=e.code,msg=e.message),e.status))
     except Exception as e:
         print(f"Error creating user: {e}")
         resp = make_response(jsonify({
@@ -384,7 +388,7 @@ def google_auth():
         }), 403)
         return add_no_store_headers(resp)
 
-    data = _read_auth_body("credential", "id_token")
+    data = _read_auth_body("credential", "id_token", "referral_code")
     if data is None:
         return _invalid_auth_body()
     credential = (data.get("credential") or data.get("id_token") or "").strip()
@@ -520,7 +524,10 @@ def google_auth():
                 password_hash=pwd_hash,
                 google_id=google_id,
                 avatar_url=avatar_url,
+                referral_code=data.get('referral_code'),
             )
+        except ReferralError as exc:
+            return add_no_store_headers(make_response(jsonify(success=False,error=exc.code,msg=exc.message),exc.status))
         except sqlite3.IntegrityError:
             # A simultaneous request may have created the same Google account
             # after our lookup. Reuse only that exact immutable Google subject.

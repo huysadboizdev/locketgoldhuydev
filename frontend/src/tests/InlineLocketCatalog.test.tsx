@@ -45,7 +45,7 @@ it('shows ordinary Locket alongside Pro in the same grid and filters locally', a
   expect(screen.getByRole('heading', {name: gold.name})).toBeInTheDocument();
   expect(screen.queryByText(pro.name)).not.toBeInTheDocument();
   expect(screen.getByText(/Lựa chọn gói dịch vụ/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', {name: 'Locket Gold Pro 4 in 1'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Locket Gold Pro 6 in 1'}));
   expect(screen.queryByRole('heading', {name: gold.name})).not.toBeInTheDocument();
   expect(screen.getByText(pro.name)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', {name: 'Tất cả'}));
@@ -72,7 +72,7 @@ it('uses the exact key product for QR and preserves payment across local filters
   await confirmPurchase();
   await screen.findByRole('heading', {name: 'Thanh toán VietQR'});
   expect(api.createNetflixPayment).toHaveBeenCalledWith(gold.plan, expect.any(String), 'test-review-token');
-  fireEvent.click(screen.getByRole('button', {name: 'Locket Gold Pro 4 in 1'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Locket Gold Pro 6 in 1'}));
   fireEvent.click(screen.getByRole('button', {name: 'Locket Gold'}));
   expect(screen.getByText(payment.transfer_code)).toBeInTheDocument();
   expect(api.createNetflixPayment).toHaveBeenCalledTimes(1);

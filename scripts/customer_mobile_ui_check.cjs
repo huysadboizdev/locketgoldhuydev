@@ -8,8 +8,8 @@ const {responseFor} = require('./admin_responsive_check.cjs');
 const base = process.env.ADMIN_PREVIEW_URL || 'http://127.0.0.1:3000';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'customer-mobile-ui-'));
 const now = Math.floor(Date.now() / 1000);
-const features = ['Quay video 30 giây có mic', 'Up ảnh, video từ bộ sưu tập', 'Khung widget tự chọn', 'Photobooth miễn phí', 'Filter AI 2 lượt/ngày', 'Quà tặng kèm theo', 'Tặng Spotify Premium', 'Tặng YouTube Premium', 'Tặng SoundCloud Go+', 'Tặng Wink VIP'];
-const plans = [1, 365, 4000].map((days, i) => ({id: 9 + i, name: `Locket Gold Pro 4 in 1 ${i ? 'Gói dài hạn' : 'Dùng Thử'}`, slug: `fixture-${i}`, duration_days: days, price_vnd: i ? 100000 : 5000, price_coin: i ? 100 : 5,
+const features = ['Quay video 30 giây có mic', 'Up ảnh, video từ bộ sưu tập', 'Khung widget tự chọn', 'Photobooth miễn phí', 'Filter AI 2 lượt/ngày', 'Quà tặng kèm theo', 'Tặng Spotify Premium', 'Tặng YouTube Premium', 'Tặng SoundCloud Go+', 'Tặng Wink VIP', 'Tặng Meitu VIP'];
+const plans = [1, 365, 4000].map((days, i) => ({id: 9 + i, name: `Locket Gold Pro 6 in 1 ${i ? 'Gói dài hạn' : 'Dùng Thử'}`, slug: `fixture-${i}`, duration_days: days, price_vnd: i ? 100000 : 5000, price_coin: i ? 100 : 5,
   supported_platforms: 'ios', service_type: 'locket', activation_provider: 'manual_locket_pro', ios_fulfillment_mode: 'manual_contact', android_fulfillment_mode: 'disabled', inventory_status: 'in_stock', is_active: true, is_popular: i === 0, features}));
 const orders = Array.from({length: 23}, (_, i) => ({source: 'key', service: 'netflix', order: {id: i + 1, order_code: `NF-UI-TEST-${i + 1}`, plan_name_snapshot: 'Netflix 1 tháng', plan_code: '1m', months_snapshot: 1, amount_vnd: 25000, coin_amount: 25, payment_method: 'coin', status: 'completed', product_type: 'netflix', created_at: now - i * 100, updated_at: now}}));
 const txs = Array.from({length: 23}, (_, i) => ({id: i + 1, user_id: 1, type: 'topup', amount_coin: 25, balance_before: 0, balance_after: 25, description: `Giao dịch kiểm tra ${i + 1}`, created_at: now - i * 100}));

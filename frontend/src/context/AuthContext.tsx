@@ -17,6 +17,7 @@ import {
 import type { AuthUser } from '../types/api';
 import {beginNoticeSession,restoreNoticeSession,clearNoticeSession} from '../features/loginNotice/session';
 import {clearPendingOffer} from '../features/loginNotice/offer';
+import {clearReferral, getReferral} from '../features/referrals/capture';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -26,8 +27,8 @@ interface AuthContextType {
   csrfToken: string | null;
   loginSessionId: string | null;
   login: (identifier: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; msg?: string; error?: string }>;
-  loginWithGoogle: (credential: string) => Promise<{ success: boolean; msg?: string; error?: string }>;
-  register: (data: { email: string; username: string; display_name?: string; password: string }) => Promise<{ success: boolean; msg?: string; error?: string }>;
+  loginWithGoogle: (credential: string, referralCode?: string) => Promise<{ success: boolean; msg?: string; error?: string }>;
+  register: (data: { email: string; username: string; display_name?: string; password: string; referral_code?: string }) => Promise<{ success: boolean; msg?: string; error?: string }>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<boolean>;
 }
@@ -201,10 +202,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     username: string;
     display_name?: string;
     password: string;
+    referral_code?: string;
   }) => {
     try {
-      const res = await registerApi(data);
+      const res = await registerApi({...data, referral_code: data.referral_code ?? (getReferral() || undefined)});
       if (res && res.success && res.user && res.access_token) {
+        clearReferral();
         clearPendingOffer(res.user.id);
         setLoginSessionId(beginNoticeSession(res.user.id));
         updateAccessToken(res.access_token);
@@ -227,10 +230,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /**
    * Google Sign-in / SSO
    */
-  const loginWithGoogle = async (credential: string) => {
+  const loginWithGoogle = async (credential: string, referralCode?: string) => {
     try {
-      const res = await loginWithGoogleApi(credential);
+      const code = referralCode ?? getReferral();
+      const res = await loginWithGoogleApi(credential, code || undefined);
       if (res && res.success && res.user && res.access_token) {
+        clearReferral();
         clearPendingOffer(res.user.id);
         setLoginSessionId(beginNoticeSession(res.user.id));
         updateAccessToken(res.access_token);
@@ -259,6 +264,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // Ignore network errors on logout
     } finally {
+      clearReferral();
       if(user) {clearNoticeSession(user.id);clearPendingOffer(user.id);}
       setLoginSessionId(null);
       updateAccessToken(null);

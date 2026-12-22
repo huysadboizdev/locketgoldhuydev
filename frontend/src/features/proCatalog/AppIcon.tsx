@@ -1,6 +1,8 @@
 import type {ProApp} from './benefits';
-const names:Record<ProApp,string>={spotify:'Spotify',youtube:'YouTube',soundcloud:'SoundCloud',wink:'Wink'};
+import meituLogo from '../../assets/apps/meitu-logo.png';
+const names:Record<ProApp,string>={spotify:'Spotify',youtube:'YouTube',soundcloud:'SoundCloud',wink:'Wink',meitu:'Meitu'};
 export function AppIcon({app}:{app:ProApp}) {
+  if(app==='meitu')return <span className="pro-app-icon pro-app-icon--meitu"><img src={meituLogo} alt="Meitu" width="30" height="30" loading="lazy" decoding="async"/></span>;
   return <span className={`pro-app-icon pro-app-icon--${app}`}>
     <svg role="img" aria-label={names[app]} viewBox="0 0 32 32" width="30" height="30" focusable="false">
       {app==='spotify'?<><circle cx="16" cy="16" r="14" fill="#1ed760"/><circle cx="16" cy="16" r="10" fill="#101512"/><g fill="none" stroke="#1ed760" strokeLinecap="round"><path d="M9.4 12.6c4.7-1.5 9.2-1.1 13 1" strokeWidth="2.3"/><path d="M10.4 16.6c3.8-1.2 7.3-.8 10.6.8" strokeWidth="2"/><path d="M11.5 20.2c2.9-.8 5.8-.5 8.3.8" strokeWidth="1.7"/></g></>:

@@ -7,6 +7,7 @@ import { GoogleAuthButton } from '../components/auth/GoogleAuthButton';
 import { useAuth } from '../hooks/useAuth';
 import { getDashboardReturnTo, getPostLoginReturnTo } from '../utils/url';
 import { useToast } from '../hooks/useToast';
+import {captureReferral, getReferral, normalizeReferral, setReferral, validReferral} from '../features/referrals/capture';
 
 interface RegisterPageProps {
   isBackendOffline?: boolean;
@@ -19,6 +20,7 @@ interface FormErrors {
   password?: string;
   confirmPassword?: string;
   agreeTerms?: string;
+  referralCode?: string;
 }
 
 export const RegisterPage: React.FC<RegisterPageProps> = ({ isBackendOffline }) => {
@@ -36,6 +38,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ isBackendOffline }) 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [agreeTerms, setAgreeTerms] = useState(false);
+  const [referralCode, setReferralCode] = useState(() => {
+    captureReferral(searchParams.toString());
+    return getReferral();
+  });
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -85,6 +91,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ isBackendOffline }) 
     if (!agreeTerms) {
       errs.agreeTerms = 'Bạn cần đồng ý với Điều khoản dịch vụ.';
     }
+    if (referralCode && !validReferral(referralCode)) {
+      errs.referralCode = 'Mã giới thiệu gồm 6–32 chữ cái và chữ số. Bạn có thể xóa mã để đăng ký không kèm giới thiệu.';
+    }
 
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -106,6 +115,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ isBackendOffline }) 
         username: username.trim().toLowerCase(),
         display_name: displayName.trim(),
         password,
+        referral_code: referralCode,
       });
 
       if (res.success) {
@@ -395,6 +405,20 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ isBackendOffline }) 
                 )}
               </div>
 
+              <div>
+                <label htmlFor="register-referral" className="text-xs font-semibold">Mã giới thiệu (không bắt buộc)</label>
+                <div className="mt-2 flex gap-2">
+                  <input id="register-referral" autoComplete="off" maxLength={32} value={referralCode}
+                    onChange={e => {const value = normalizeReferral(e.target.value); setReferralCode(value); setReferral(value); setErrors(prev => ({...prev, referralCode: undefined}));}}
+                    aria-invalid={Boolean(errors.referralCode)} aria-describedby="register-referral-help"
+                    className="min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-transparent px-3 font-mono text-sm dark:border-zinc-700"/>
+                  {referralCode && <button type="button" onClick={() => {setReferralCode(''); setReferral(''); setErrors(prev => ({...prev, referralCode: undefined}));}}
+                    className="min-h-11 rounded-xl border border-zinc-300 px-3 text-xs dark:border-zinc-700">Xóa mã</button>}
+                </div>
+                <p id="register-referral-help" className="mt-2 text-xs text-zinc-500">Mã được gắn khi tạo tài khoản và không đổi sau đăng ký. Bạn có thể sửa hoặc xóa trước khi tiếp tục.</p>
+                {errors.referralCode && <p role="alert" className="mt-2 text-xs text-rose-600">{errors.referralCode}</p>}
+              </div>
+
               {/* Terms Checkbox */}
               <div className="pt-1">
                 <div className="flex items-start">
@@ -452,7 +476,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ isBackendOffline }) 
             <div className="space-y-2">
               <GoogleAuthButton
                 mode="signup"
-                disabled={isSubmitting}
+                referralCode={referralCode}
+                disabled={isSubmitting || Boolean(referralCode && !validReferral(referralCode))}
                 onSuccess={() => {
                   toast.success('Đăng nhập Google thành công', 'Chào mừng bạn đến với Locket Gold.', {
                     channel: 'auth',

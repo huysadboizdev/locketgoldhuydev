@@ -7,7 +7,7 @@ Tính năng hiển thị lại các đơn thật đã hoàn tất trên trang ch
 Vào **Admin → Hệ thống → Thông báo đơn hàng cũ**:
 
 1. Chọn đối tượng **Trước và sau đăng nhập** hoặc chỉ guest/khách đã đăng nhập.
-2. Chọn nhóm Locket Gold, Pro 4 in 1, Netflix và khoảng lịch sử toàn bộ/7/30/90 ngày.
+2. Chọn nhóm Locket Gold, Pro 6 in 1, Netflix và khoảng lịch sử toàn bộ/7/30/90 ngày.
 3. Chọn **Bình thường** (nghỉ random 20–45 giây) hoặc **Liên tục** (nghỉ random 2–5 giây). Có thể nhập khoảng nghỉ khác.
 4. Chọn **Xem thử** để xem một đơn thật phù hợp với bản đang nhập. Xem thử không lưu cấu hình hoặc tạo đơn.
 5. Bật **Bật thông báo** và chọn **Lưu cấu hình**.
