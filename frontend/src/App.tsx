@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { HomePage } from './pages/HomePage';
 import { MaintenanceScreen } from './components/common/MaintenanceScreen';
@@ -16,6 +16,7 @@ import {useProTrial} from './features/proTrial/useProTrial';
 import {usePurchaseGuide} from './features/purchaseGuide/PurchaseGuideProvider';
 import {OrderActivityNotifications} from './features/orderActivity/OrderActivityNotifications';
 import {InAppBrowserNotice} from './features/browserNotice/InAppBrowserNotice';
+import {captureReferral, clearReferral} from './features/referrals/capture';
 
 const TrackOrderPage = lazy(() =>
   import('./components/track/TrackOrderPage').then((m) => ({ default: m.TrackOrderPage }))
@@ -79,7 +80,12 @@ const MaintenanceRouteWrapper: React.FC<{
 };
 
 export function App() {
-  const {user} = useAuth();
+  const {user, isLoading} = useAuth();
+  const location = useLocation();
+  useEffect(() => {
+    if (user) clearReferral();
+    else if (!isLoading) captureReferral(location.search);
+  }, [user, isLoading, location.search]);
   const scope = user ? `user:${user.id}` as const : 'guest';
   return <InAppBrowserNotice><PurchaseGuideProvider key={scope} scope={scope}><AppContent/></PurchaseGuideProvider></InAppBrowserNotice>;
 }

@@ -51,6 +51,8 @@ def enqueue(conn, order_id, event_type, now=None, *, payment_id=None):
     order = conn.execute("SELECT * FROM netflix_orders WHERE id=?", (order_id,)).fetchone()
     if not order:
         raise ValueError("notification_order_not_found")
+    if event_type == 'paid' and order['funding_source'] == 'referral':
+        return
     if event_type == "delivered" and order["status"] != "completed":
         raise ValueError("notification_order_not_completed")
     user = conn.execute("SELECT username,display_name FROM users WHERE id=?", (order["user_id"],)).fetchone()

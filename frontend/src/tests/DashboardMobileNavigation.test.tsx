@@ -15,7 +15,7 @@ it('keeps five primary controls and exposes all secondary pages in More', () => 
   const menu = screen.getByRole('dialog', {name: 'Thêm tiện ích'});
   fireEvent.click(within(menu).getByRole('switch'));
   expect(within(menu).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
-  for (const label of ['Khung Locket', 'Netflix', 'Ví Coin & Nạp', 'Cài đặt DNS', 'Feedback & ảnh', 'Tài khoản']) {
+  for (const label of ['Khung Locket', 'Netflix', 'Ví Coin & Nạp', 'Giới thiệu bạn bè', 'Cài đặt DNS', 'Feedback & ảnh', 'Tài khoản']) {
     expect(within(menu).getByRole('button', {name: label})).toBeInTheDocument();
   }
   fireEvent.click(within(menu).getByRole('button', {name: 'Cài đặt DNS'}));

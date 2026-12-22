@@ -30,7 +30,8 @@ describe('Admin compact navigation', () => {
     const operations = within(navigation).getByRole('region', { name: 'Vận hành' });
     const catalog = within(navigation).getByRole('region', { name: 'Danh mục' });
     const system = within(navigation).getByRole('region', { name: 'Hệ thống' });
-    expect(within(navigation).getAllByRole('button')).toHaveLength(13);
+    expect(within(navigation).getAllByRole('button')).toHaveLength(14);
+    expect(within(operations).getByRole('button', {name: 'Giới thiệu & thưởng'})).toBeInTheDocument();
     expect(within(operations).getByRole('button', { name: 'Giao dịch 7' })).toHaveAttribute('aria-current', 'page');
     expect(within(operations).getByRole('button', { name: 'Hàng đợi 3' })).toBeInTheDocument();
     expect(within(catalog).getByRole('button', { name: 'Netflix & Locket key' })).toBeInTheDocument();

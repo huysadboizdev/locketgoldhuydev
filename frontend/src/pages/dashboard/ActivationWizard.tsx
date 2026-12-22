@@ -1030,7 +1030,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           <div ref={planAnchor} className="empty:hidden" />
           <div>
             <h3 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-white">
-              {serviceScope === 'pro' ? 'Chọn gói Locket Gold Pro 4 in 1' : `Bước ${currentStepNumber}: Lựa chọn gói dịch vụ`}
+              {serviceScope === 'pro' ? 'Chọn gói Locket Gold Pro 6 in 1' : `Bước ${currentStepNumber}: Lựa chọn gói dịch vụ`}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Chọn thời hạn và quyền lợi phù hợp với nhu cầu của bạn.
@@ -1123,7 +1123,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       {/* Step 3: Tra cứu tài khoản Locket (auto_activation) */}
       {currentStep === 'username' && isManualProPlan && selectedPlan && selectedPlatform && (
         <div className="max-w-3xl space-y-5">
-          <div><h3 className="text-base font-bold text-zinc-900 sm:text-lg dark:text-white">Bước {currentStepNumber}: Tài khoản nhận Pro 4 in 1</h3>
+          <div><h3 className="text-base font-bold text-zinc-900 sm:text-lg dark:text-white">Bước {currentStepNumber}: Tài khoản nhận Pro 6 in 1</h3>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Nhập username hoặc dán link Locket của tài khoản bạn muốn admin xử lý.</p></div>
           <div ref={usernameAnchor} data-guide-back>
             <ProRecipientForm value={usernameInput} onChange={setUsernameInput} onBack={() => setCurrentStep(getPreviousStep())}

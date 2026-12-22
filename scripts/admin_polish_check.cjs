@@ -11,7 +11,7 @@ const checks = [], failures = [], errors = [];
 const now = Math.floor(Date.now() / 1000);
 const names = ['tranhaidang051206', 'hpt12042006', 'khach_hang_ten_rat_dai_0123456789'];
 const orders = ['completed', 'paid', 'processing'].map((status, i) => ({id: 78 - i, user_id: 11 + i, user_username: names[i], user_email: `fixture${i}@example.invalid`, username: names[i],
-  plan_name_snapshot: 'Locket Gold Pro 4 in 1 Dùng Thử', duration_days_snapshot: 1, price_vnd_snapshot: i ? 5000 : 0, price_coin_snapshot: i ? 5 : 0, is_free_trial: !i, is_pro_trial: true,
+  plan_name_snapshot: 'Locket Gold Pro 6 in 1 Dùng Thử', duration_days_snapshot: 1, price_vnd_snapshot: i ? 5000 : 0, price_coin_snapshot: i ? 5 : 0, is_free_trial: !i, is_pro_trial: true,
   payment_method: i ? 'qr' : 'coin', status, platform: 'ios', fulfillment_mode_snapshot: 'manual_contact', activation_provider_snapshot: 'manual_locket_pro', service_type_snapshot: 'locket',
   contact_zalo: '0901234567', contact_facebook: 'https://facebook.com/example.fixture', locket_username: i ? '@tranhaidang' : 'https://locket.cam/pthaoo.1204', created_at: now - i * 86400, updated_at: now}));
 function fixture(url) {

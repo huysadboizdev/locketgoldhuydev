@@ -7,6 +7,7 @@ interface GoogleAuthButtonProps {
   onSuccess?: () => void;
   onError?: (errorMsg: string) => void;
   disabled?: boolean;
+  referralCode?: string;
 }
 
 interface GoogleCredentialResponse {
@@ -76,6 +77,7 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
   onSuccess,
   onError,
   disabled = false,
+  referralCode,
 }) => {
   const { loginWithGoogle } = useAuth();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -93,7 +95,7 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
 
     setIsAuthenticating(true);
     try {
-      const result = await loginWithGoogle(response.credential);
+      const result = await loginWithGoogle(response.credential, referralCode);
       if (result.success) {
         onSuccess?.();
       } else {
@@ -105,7 +107,7 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
     } finally {
       setIsAuthenticating(false);
     }
-  }, [loginWithGoogle, onError, onSuccess]);
+  }, [loginWithGoogle, onError, onSuccess, referralCode]);
 
   useEffect(() => {
     activeCredentialHandler = handleCredential;

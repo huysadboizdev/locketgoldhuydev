@@ -23,6 +23,8 @@ export interface NetflixProduct {
 }
 
 export interface NetflixOrder {
+  funding_source?: 'purchase' | 'referral';
+  referral_redemption_id?: number | null;
   id: number;
   order_code: string;
   plan_code: string;

@@ -878,6 +878,10 @@ def init(force=False):
         migrate_pro_trial(conn)
         from .frames.storage import migrate as migrate_frames
         migrate_frames(conn)
+        from .referrals import migrate as migrate_referrals
+        migrate_referrals(conn)
+        from .pro_bundle import migrate as migrate_pro_bundle
+        migrate_pro_bundle(conn)
 
         _migrate_legacy_files(conn)
         _initialized = True
@@ -1098,28 +1102,31 @@ def _iso_to_epoch(s):
 
 # ---- User management helpers ----
 
-def create_user(email, username, display_name, password_hash, google_id=None, avatar_url=None, role="user"):
+def create_user(email, username, display_name, password_hash, google_id=None, avatar_url=None, role="user", referral_code=None):
     """Insert a new user. Returns new user id."""
     if role not in ("user", "admin"):
         raise ValueError(f"Invalid role: {role}")
     conn = get_conn()
     now = time.time()
-    cursor = conn.execute(
-        "INSERT INTO users "
-        "(email, username, display_name, password_hash, google_id, avatar_url, role, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            email.strip().lower(),
-            username.strip().lower(),
-            display_name.strip(),
-            password_hash,
-            str(google_id) if google_id is not None else None,
-            str(avatar_url) if avatar_url is not None else None,
-            role,
-            now,
-        ),
-    )
-    return cursor.lastrowid
+    from .referrals import atomic, bind_new_user
+    with atomic():
+        cursor = conn.execute(
+            "INSERT INTO users "
+            "(email, username, display_name, password_hash, google_id, avatar_url, role, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                email.strip().lower(),
+                username.strip().lower(),
+                display_name.strip(),
+                password_hash,
+                str(google_id) if google_id is not None else None,
+                str(avatar_url) if avatar_url is not None else None,
+                role,
+                now,
+            ),
+        )
+        bind_new_user(conn, cursor.lastrowid, referral_code, now)
+        return cursor.lastrowid
 
 
 def get_user_by_id(user_id):
@@ -2131,6 +2138,8 @@ def update_plan(plan_id, **kwargs):
     current = get_plan_by_id(plan_id, public=False)
     if not current:
         return False
+    from .referrals import guard_reward_plan
+    guard_reward_plan(plan_id,kwargs)
     service_type = kwargs.get("service_type", current.get("service_type", "locket"))
     target_provider = kwargs.get("activation_provider", current.get("activation_provider"))
     if is_retired_plan({"service_type": service_type, "activation_provider": target_provider}):
@@ -2238,16 +2247,28 @@ def update_plan(plan_id, **kwargs):
     params.append(plan_id)
 
     conn = get_conn()
-    cursor = conn.execute(
-        f"UPDATE plans SET {', '.join(updates)} WHERE id = ?", params
-    )
+    try:
+        cursor = conn.execute(
+            f"UPDATE plans SET {', '.join(updates)} WHERE id = ?", params
+        )
+    except sqlite3.IntegrityError as exc:
+        if 'gói thưởng' in str(exc):
+            raise ValueError(str(exc)) from exc
+        raise
     return cursor.rowcount > 0
 
 
 def delete_plan(plan_id):
     """Delete a plan by ID."""
     conn = get_conn()
-    cursor = conn.execute("DELETE FROM plans WHERE id = ?", (plan_id,))
+    from .referrals import guard_reward_plan
+    guard_reward_plan(plan_id,deleting=True)
+    try:
+        cursor = conn.execute("DELETE FROM plans WHERE id = ?", (plan_id,))
+    except sqlite3.IntegrityError as exc:
+        if 'gói thưởng' in str(exc):
+            raise ValueError(str(exc)) from exc
+        raise
     return cursor.rowcount > 0
 
 

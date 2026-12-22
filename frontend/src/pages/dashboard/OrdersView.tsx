@@ -13,13 +13,13 @@ const noop = () => undefined;
 const identity = (entry: OrderHistoryEntry) => `${entry.source}:${entry.order.id}`;
 const orderCode = (entry: OrderHistoryEntry) => entry.source === 'key' ? entry.order.order_code : `#${entry.order.id}`;
 const serviceName = (entry: OrderHistoryEntry) => entry.service === 'netflix' ? 'Netflix'
-  : entry.source === 'activation' && entry.order.activation_provider_snapshot === 'manual_locket_pro' ? 'Locket Gold Pro 4 in 1' : 'Locket Gold';
+  : entry.source === 'activation' && entry.order.activation_provider_snapshot === 'manual_locket_pro' ? 'Locket Gold Pro 6 in 1' : 'Locket Gold';
 const keyStatus: Record<string, string> = {awaiting_payment: 'Chờ thanh toán', queued: 'Đang xếp hàng', processing: 'Đang lấy key',
   completed: 'Đã giao key', failed: 'Giao key thất bại', cancelled: 'Đã hủy', refunded: 'Đã hoàn tiền',
   refund_pending: 'Chờ hoàn tiền', awaiting_reconciliation: 'Đang đối soát'};
 const status = (entry: OrderHistoryEntry) => entry.source === 'activation' ? orderStatusLabel(entry.order)
   : entry.service === 'locket' && entry.order.status === 'completed' ? 'Đã giao mã' : keyStatus[entry.order.status] || entry.order.status;
-const amount = (entry: OrderHistoryEntry) => entry.source === 'activation' && entry.order.is_free_trial ? 'Dùng thử miễn phí · 0đ' : entry.order.payment_method === 'coin'
+const amount = (entry: OrderHistoryEntry) => entry.source === 'key' && entry.order.funding_source === 'referral' ? 'Thưởng giới thiệu · Miễn phí' : entry.source === 'activation' && entry.order.is_free_trial ? 'Dùng thử miễn phí · 0đ' : entry.order.payment_method === 'coin'
   ? `${(entry.source === 'key' ? entry.order.coin_amount : entry.order.price_coin_snapshot).toLocaleString('vi-VN')} Coin`
   : `${(entry.source === 'key' ? entry.order.amount_vnd : entry.order.price_vnd_snapshot).toLocaleString('vi-VN')} ₫`;
 

@@ -7,7 +7,7 @@ import {validateActivityConfig} from './scheduler';
 import type {HistoricalOrderActivity, OrderActivityConfig, OrderActivityService} from './types';
 import './orderActivity.css';
 
-const services: Array<[OrderActivityService, string]> = [['locket', 'Locket Gold'], ['pro', 'Pro 4 in 1'], ['netflix', 'Netflix']];
+const services: Array<[OrderActivityService, string]> = [['locket', 'Locket Gold'], ['pro', 'Pro 6 in 1'], ['netflix', 'Netflix']];
 const numbers: Array<[keyof OrderActivityConfig, string, number, number]> = [
   ['first_delay_min_seconds', 'Chờ lần đầu tối thiểu (giây)', 0, 120],
   ['first_delay_max_seconds', 'Chờ lần đầu tối đa (giây)', 0, 120],

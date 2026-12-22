@@ -1,4 +1,11 @@
-# Locket Gold Pro 4 in 1
+# Locket Gold Pro 6 in 1
+
+## Đổi tên và thêm Meitu VIP — 22/12/2026
+
+- Tên hiển thị thống nhất là **Locket Gold Pro 6 in 1**. Danh sách app đi kèm hỗ trợ Spotify, YouTube, SoundCloud, Wink và **Meitu VIP** với icon SVG nội bộ.
+- Khi backend khởi động, các gói Pro cũ có tên **4in1 / 4 in 1** được đổi sang **6 in 1**, giữ phần thời hạn trong tên và thêm dòng **Tặng Meitu VIP** nếu chưa có Meitu. Chạy lại không thêm trùng. Không đổi giá, thời hạn, slug hoặc snapshot đơn đã đặt.
+- Gói admin đặt tên riêng không tự thêm quà. Với gói mới, nhập dòng **Tặng Meitu VIP** trong quyền lợi để hiện icon và nhãn **FREE**. Gói thưởng referral cũ đang khóa quyền lợi được giữ để không làm lỗi khởi động hoặc sửa cam kết cũ.
+- Cần triển khai backend và frontend rồi khởi động lại backend để cập nhật danh mục đang dùng.
 
 ## Gói dùng thử 5.000đ — 10/12/2026
 
@@ -21,7 +28,7 @@ Module admin xử lý thủ công. Module không tạo sẵn gói, giá, thời 
 ## Tạo gói
 
 1. Mở Admin → Gói dịch vụ → Thêm gói mới.
-2. Trong ô **Dịch vụ** ở đầu form, chọn **Locket Gold Pro 4 in 1**. Nguồn kích hoạt và luồng thủ công được chọn/khóa tự động.
+2. Trong ô **Dịch vụ** ở đầu form, chọn **Locket Gold Pro 6 in 1**. Nguồn kích hoạt và luồng thủ công được chọn/khóa tự động.
 3. Nhập tên gói, slug, giá VND, thời hạn ngày, mô tả và quyền lợi thực tế. Giá Coin tính từ giá VND theo tỷ lệ hiện tại; trường thương mại không điền sẵn.
 4. Chọn nền tảng, lưu và bật gói khi sẵn sàng bán.
 
@@ -55,7 +62,7 @@ Trước mua, bảng kiểm tra lấy giá/thời hạn từ server và hiển t
 
 ## Thẻ gói Pro dạng danh sách — 08/12/2026
 
-Thẻ Pro ở danh mục hiển thị toàn bộ quyền lợi, tách các app đi kèm thành khung quà tặng với icon SVG nội bộ cho Spotify, YouTube, SoundCloud và Wink. Dữ liệu vẫn là từng dòng quyền lợi admin nhập; không tự thêm ứng dụng, giá, mức giảm, quà hoặc thời hạn mới. Các dòng Tặng/miễn phí hiển thị FREE, tên app đơn thuần chỉ ghi Kèm theo. Nội dung phủ định/ghi chú riêng được giữ như quyền lợi thường. Dòng tiêu đề Quà tặng kèm theo không bị lặp hay tính vào số quyền lợi khi đã có nhóm app.
+Thẻ Pro ở danh mục hiển thị toàn bộ quyền lợi, tách các app đi kèm thành khung quà tặng với icon SVG nội bộ cho Spotify, YouTube, SoundCloud, Wink và Meitu. Dữ liệu vẫn là từng dòng quyền lợi admin nhập; ngoài lần nâng cấp gói 4in1 nêu trên, giao diện không tự thêm ứng dụng, giá, mức giảm, quà hoặc thời hạn mới. Các dòng Tặng/miễn phí hiển thị FREE, tên app đơn thuần chỉ ghi Kèm theo. Nội dung phủ định/ghi chú riêng được giữ như quyền lợi thường. Dòng tiêu đề Quà tặng kèm theo không bị lặp hay tính vào số quyền lợi khi đã có nhóm app.
 
 Gói is_popular được nhấn nền xanh và nhãn Phổ biến nhất; gói khác giữ nền giấy, hỗ trợ nền tối. Trang trí mũ Noel chỉ hiện trong giao diện Christmas. Nút Nâng cấp ngay mở chi tiết gói đang có; khách vẫn phải chọn gói và xác nhận thanh toán như cũ. Chi tiết dùng chung danh sách app/quyền lợi; gói key API và các nguồn khác giữ thẻ hiện tại.
 
@@ -75,7 +82,7 @@ Xác minh lần gia cố cuối: toàn bộ 399 frontend tests đạt, build cu�
 
 ## Tách riêng danh mục Pro — 09/12/2026
 
-Mục sidebar/mobile **Locket Gold Pro 4 in 1**, nút **Kích hoạt mới** và đường dẫn cũ `/dashboard?tab=wizard` luôn mở wizard với phạm vi `pro`. Điều hướng mới dùng `/dashboard?tab=wizard&service=pro`. Chỉ hiện gói có `activation_provider=manual_locket_pro`; không còn bộ lọc Tất cả/Gold thường hoặc tải cửa hàng key trong mục Pro. Gold API vẫn bán trong mục **Locket Gold**, giá và đồng bộ giữ nguyên.
+Mục sidebar/mobile **Locket Gold Pro 6 in 1**, nút **Kích hoạt mới** và đường dẫn cũ `/dashboard?tab=wizard` luôn mở wizard với phạm vi `pro`. Điều hướng mới dùng `/dashboard?tab=wizard&service=pro`. Chỉ hiện gói có `activation_provider=manual_locket_pro`; không còn bộ lọc Tất cả/Gold thường hoặc tải cửa hàng key trong mục Pro. Gold API vẫn bán trong mục **Locket Gold**, giá và đồng bộ giữ nguyên.
 
 Đã tái hiện 5 lỗi hồi quy trước sửa; sau sửa toàn bộ 403 frontend tests và build đạt. Chromium/WebKit kiểm tra chuyển Gold → Pro bằng menu desktop/mobile, mở trực tiếp URL cũ, fixture có cả gói thường và gói Pro; 24 trường hợp giao diện sáng/tối/ngang đạt, không lỗi runtime hoặc tràn ngang. Ảnh và kết quả: `C:/Users/Admin/AppData/Local/Temp/pro-catalog-boRSST`. Không đổi database, giá hay luồng thanh toán. Thay đổi đang ở local, chưa push.
 

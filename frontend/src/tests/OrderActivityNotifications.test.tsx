@@ -39,7 +39,7 @@ it('shows the masked owner and historical date to guests, then navigates through
 });
 it('shows Pro completion in the dashboard and uses the product destination', async () => {
   state.user = {id: 2, role: 'user'};
-  vi.mocked(fetchActivityNotifications).mockResolvedValue(activityFeed(activityConfig(), [{...activityEvent(), service: 'pro', product_name: 'Pro 4 in 1', action: 'service_completed', destination: '/dashboard?tab=wizard&service=pro'}]));
+  vi.mocked(fetchActivityNotifications).mockResolvedValue(activityFeed(activityConfig(), [{...activityEvent(), service: 'pro', product_name: 'Pro 6 in 1', action: 'service_completed', destination: '/dashboard?tab=wizard&service=pro'}]));
   render(<Fixture route="/dashboard"/>); await advance(8000);
   expect(screen.getByRole('complementary')).toHaveTextContent('đã hoàn tất gói');
   fireEvent.click(screen.getByRole('button', {name: 'Xem dịch vụ'}));

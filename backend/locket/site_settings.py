@@ -35,6 +35,8 @@ POPUP_AUDIENCES = ("all", "guests", "logged_in")
 POPUP_DISPLAY_MODES = ("every_visit", "once_per_session", "once_per_version")
 
 _DEFAULTS = {
+    'referral': {'enabled': False, 'redemption_enabled': False, 'reward_plan_id': None,
+                 'threshold': 12, 'reward_months': 1, 'started_at': None},
     LOGIN_NOTICE_KEY: login_notices.default_config(),
     SEASONAL_KEY: seasonal.default_config(),
     POPUP_KEY: {

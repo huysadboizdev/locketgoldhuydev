@@ -14,7 +14,7 @@ export function SeasonalPreview({ season, dark = false, mobile = false, greeting
         <p>{design.message}</p><span className="seasonal-preview-cta">Khám phá Locket Gold ↗</span></div>
         <img src={`/seasonal/${season}.svg`} alt={`Bản xem trước ${design.name}`} width="560" height="600" loading="lazy" />
       </div>
-      <div className="seasonal-preview-cards"><div>♡<strong>Locket Gold</strong></div><div>✦<strong>Pro 4 in 1</strong></div><div>▣<strong>Netflix</strong></div></div>
+      <div className="seasonal-preview-cards"><div>♡<strong>Locket Gold</strong></div><div>✦<strong>Pro 6 in 1</strong></div><div>▣<strong>Netflix</strong></div></div>
     </div>
   </div>;
 }

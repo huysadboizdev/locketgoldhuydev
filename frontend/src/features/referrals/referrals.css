@@ -1,0 +1,24 @@
+.referral-view { min-width: 0; }
+.referral-panel { min-width: 0; border: 1px solid rgb(228 228 231); border-radius: 1.25rem; background: rgb(255 255 255 / .8); padding: clamp(1rem, 2vw, 1.5rem); }
+.referral-eyebrow { display: flex; align-items: center; gap: .5rem; font-size: .65rem; font-weight: 800; letter-spacing: .09em; color: #a16207; }
+.referral-hero { background: linear-gradient(130deg, #fef9e6, #fff); border-color: #f3d798; }
+.referral-progress { height: .6rem; overflow: hidden; border-radius: 999px; background: #e4e4e7; }
+.referral-progress > span { display: block; height: 100%; border-radius: inherit; background: #e9a817; transition: width .3s; }
+.referral-input { min-height: 2.75rem; min-width: 0; padding: .65rem .8rem; border: 1px solid #d4d4d8; border-radius: .8rem; background: transparent; font-size: .875rem; }
+.referral-input:focus-visible, .referral-button:focus-visible, .referral-primary:focus-visible { outline: 2px solid #d97706; outline-offset: 3px; }
+.referral-button, .referral-primary { display: inline-flex; min-height: 2.75rem; justify-content: center; align-items: center; gap: .5rem; border-radius: .8rem; padding: .6rem 1rem; font-size: .8rem; font-weight: 700; border: 1px solid #d4d4d8; }
+.referral-primary { background: #fbbf24; color: #27200c; border-color: #fbbf24; }
+.referral-selected { border-color: #d97706; color: #92400e; background: #fffbeb; }
+.referral-view button:disabled { opacity: .5; cursor: not-allowed; }
+.referral-alert, .referral-notice, .referral-confirm { padding: 1rem; border-radius: .8rem; border: 1px solid #e4e4e7; font-size: .875rem; overflow-wrap: anywhere; }
+.referral-alert { color: #be123c; border-color: #fda4af; background: #fff1f2; }
+.referral-notice, .referral-confirm { background: #fffbeb; color: #78350f; border-color: #fcd34d; }
+.referral-status { font-size: .75rem; border-radius: 999px; padding: .2rem .6rem; background: #f4f4f5; color: #52525b; }
+.dark .referral-panel { border-color: #3f3f46; background: rgb(24 24 27 / .8); }
+.dark .referral-hero { background: linear-gradient(130deg, #2e2515, #18181b); border-color: #735320; }
+.dark .referral-input, .dark .referral-button { border-color: #52525b; }
+.dark .referral-eyebrow { color: #fcd34d; }
+.dark .referral-progress { background: #3f3f46; }
+.dark .referral-selected, .dark .referral-notice, .dark .referral-confirm { color: #fde68a; background: #292318; border-color: #735320; }
+.dark .referral-alert { color: #fecdd3; background: #32151d; border-color: #881337; }
+.dark .referral-status { background: #27272a; color: #d4d4d8; }

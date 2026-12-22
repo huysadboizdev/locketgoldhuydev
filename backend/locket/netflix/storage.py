@@ -100,7 +100,10 @@ def migrate(conn):
         "settled_payment_order_id": "INTEGER REFERENCES payment_orders(id) ON DELETE SET NULL",
         "product_type": "TEXT NOT NULL DEFAULT 'netflix' CHECK (product_type IN ('netflix','locket'))",
         "duration_days_snapshot": "INTEGER CHECK (duration_days_snapshot IS NULL OR duration_days_snapshot > 0)",
+        "funding_source": "TEXT NOT NULL DEFAULT 'purchase' CHECK (funding_source IN ('purchase','referral'))",
+        "referral_redemption_id": "INTEGER",
     })
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_netflix_referral_redemption ON netflix_orders(referral_redemption_id) WHERE referral_redemption_id IS NOT NULL")
     db._add_columns_if_missing(conn, "netflix_products", {
         "provider_stock_deficit": "INTEGER NOT NULL DEFAULT 0 CHECK (provider_stock_deficit >= 0)",
         "product_type": "TEXT NOT NULL DEFAULT 'netflix' CHECK (product_type IN ('netflix','locket'))",
@@ -294,13 +297,13 @@ def checkout(user_id, plan_code, method, idempotency_key, *, before_create, revi
 def _enqueue_tx(conn, order_id, request_id, now):
     conn.execute("INSERT OR IGNORE INTO netflix_provider_jobs(order_id,request_id,status,next_attempt_at,created_at,updated_at) VALUES(?,?,'pending',?,?,?)", (order_id, request_id, now, now, now))
     conn.execute("UPDATE netflix_orders SET status='queued',updated_at=? WHERE id=? AND status NOT IN ('completed','refunded')", (now, order_id))
-    order = conn.execute("SELECT plan_code,stock_reserved,payment_method FROM netflix_orders WHERE id=?", (order_id,)).fetchone()
+    order = conn.execute("SELECT plan_code,stock_reserved,payment_method,funding_source FROM netflix_orders WHERE id=?", (order_id,)).fetchone()
     if order and not order["stock_reserved"]:
         conn.execute("""UPDATE netflix_products SET
             provider_stock_deficit=provider_stock_deficit+CASE WHEN provider_stock>0 THEN 0 ELSE 1 END,
             provider_stock=MAX(0,provider_stock-1),updated_at=? WHERE plan_code=?""", (now,order["plan_code"]))
         conn.execute("UPDATE netflix_orders SET stock_reserved=1 WHERE id=?", (order_id,))
-    if order and order["payment_method"] == "coin":
+    if order and order["payment_method"] == "coin" and order['funding_source']=='purchase':
         from . import notification_outbox
         notification_outbox.enqueue(conn, order_id, "paid", now)
 
@@ -458,9 +461,14 @@ def claim_job(lease_seconds=120):
         if not row:
             conn.execute("COMMIT")
             return None
+        from .. import referral_delivery
+        if not referral_delivery.authorize_claim(conn,row,now):
+            conn.execute('COMMIT')
+            return None
         token = secrets.token_urlsafe(24)
         conn.execute("UPDATE netflix_provider_jobs SET status='leased',lease_token=?,lease_until=?,attempt_count=attempt_count+1,updated_at=? WHERE id=?", (token,now+lease_seconds,now,row["id"]))
         conn.execute("UPDATE netflix_orders SET status='processing',updated_at=? WHERE id=?", (now,row["order_id"]))
+        referral_delivery.update(conn,row['order_id'],'processing',now)
         result = dict(row)
         result["lease_token"] = token
         result["attempt_count"] = int(result.get("attempt_count") or 0) + 1
@@ -488,6 +496,8 @@ def complete_job(job_id, lease_token, provider_result, key_ciphertext):
         conn.execute("UPDATE netflix_provider_jobs SET status='succeeded',lease_token=NULL,lease_until=NULL,last_error_code=NULL,last_error_message=NULL,updated_at=? WHERE id=?", (now,job_id))
         from . import notification_outbox
         notification_outbox.enqueue(conn, job["order_id"], "delivered", now)
+        from .. import referral_delivery
+        referral_delivery.update(conn,job['order_id'],'completed',now)
         conn.execute("COMMIT")
         return True
     except Exception:
@@ -512,10 +522,19 @@ def fail_job(job, code, message, *, disposition="retry", delay=30):
         elif disposition == "reconcile":
             conn.execute("UPDATE netflix_provider_jobs SET status='awaiting_reconciliation',lease_token=NULL,lease_until=NULL,last_error_code=?,last_error_message=?,updated_at=? WHERE id=?", (code,str(message)[:240],now,job["id"]))
             conn.execute("UPDATE netflix_orders SET status='awaiting_reconciliation',error_code=?,error_message=?,updated_at=? WHERE id=?", (code,str(message)[:240],now,order_id))
+            from .. import referral_delivery
+            referral_delivery.update(conn,order_id,'review',now,str(message)[:240])
         else:
             conn.execute("UPDATE netflix_provider_jobs SET status=?,lease_token=NULL,lease_until=NULL,last_error_code=?,last_error_message=?,updated_at=? WHERE id=?", ("failed",code,str(message)[:240],now,job["id"]))
             order = conn.execute("SELECT * FROM netflix_orders WHERE id=?", (order_id,)).fetchone()
-            if order["payment_method"] == "coin":
+            if order['funding_source']=='referral':
+                # A definitive rejection consumed no supplier key. Return the
+                # shared reservation with the same sync-deficit accounting.
+                _release_unpaid_order_tx(conn,order,now)
+                from .. import referral_delivery
+                referral_delivery.update(conn,order_id,'released',now,str(message)[:240])
+                status='failed'
+            elif order["payment_method"] == "coin":
                 _refund_coin_tx(conn, order, now)
                 status = "refunded"
             else:
@@ -530,6 +549,8 @@ def fail_job(job, code, message, *, disposition="retry", delay=30):
 
 
 def _refund_coin_tx(conn, order, now):
+    if order['funding_source']!='purchase':
+        return
     key = f"netflix-refund:{order['id']}"
     if conn.execute("SELECT 1 FROM wallet_transactions WHERE idempotency_key=?", (key,)).fetchone():
         return
@@ -580,6 +601,8 @@ def reconcile_complete(order_id, provider_result, key_ciphertext):
         conn.execute("UPDATE netflix_provider_jobs SET status='succeeded',lease_token=NULL,lease_until=NULL,last_error_code=NULL,last_error_message=NULL,updated_at=? WHERE order_id=?", (now,order_id))
         from . import notification_outbox
         notification_outbox.enqueue(conn, order_id, "delivered", now)
+        from .. import referral_delivery
+        referral_delivery.update(conn,order_id,'completed',now)
         result = dict(conn.execute("SELECT * FROM netflix_orders WHERE id=?", (order_id,)).fetchone())
         conn.execute("COMMIT")
         return result

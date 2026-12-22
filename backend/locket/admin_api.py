@@ -901,7 +901,10 @@ def plans_delete(plan_id: int):
     if not old_plan:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy gói cần xóa."}), 404
 
-    ok = db.delete_plan(plan_id)
+    try:
+        ok = db.delete_plan(plan_id)
+    except ValueError as exc:
+        return jsonify(success=False,error='validation_error',msg=str(exc)),409
     if not ok:
         return jsonify({"success": False, "error": "not_found", "msg": "Không tìm thấy gói."}), 404
 

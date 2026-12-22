@@ -48,6 +48,14 @@ it('shows all Netflix and Locket orders in one table and one pager without Spoti
   expect(api.fetchNetflixProducts).not.toHaveBeenCalled();
 });
 
+it('labels a free Locket referral key as a reward instead of a Coin purchase', async () => {
+  vi.mocked(fetchOrderHistory).mockResolvedValue(list([{source:'key',service:'locket',order:{...gold,
+    funding_source:'referral',referral_redemption_id:4,coin_amount:0,amount_vnd:0}}] as typeof entries));
+  renderHub();
+  expect(await screen.findByText('Thưởng giới thiệu · Miễn phí')).toBeInTheDocument();
+  expect(screen.queryByText('0 Coin')).not.toBeInTheDocument();
+});
+
 it('filters the unified query and resets global pagination locally', async () => {
   renderHub();
   await screen.findByText('Manual Pro history');

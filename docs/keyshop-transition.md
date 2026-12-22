@@ -4,7 +4,7 @@
 
 Responsive được kiểm tra lại bằng `scripts/new_modules_responsive_check.cjs`: 108 lượt kiểm tra bố cục trên Chromium và WebKit, các chiều rộng 320/375/768/812/1024/1280/1536px, gồm điện thoại xoay ngang (812×375). Phạm vi gồm trang giao dịch admin, danh mục key, form tạo Pro, danh mục khách, lịch sử khách và các hộp chi tiết admin/key/QR/thủ công. Toàn bộ API được giả lập, không dùng credential hay thực hiện giao dịch thật. Đã sửa tràn tên tài khoản dài trong hộp chi tiết thủ công: thông tin xếp dọc trên màn nhỏ, giá trị dài được xuống dòng. Kết quả cuối: 108 lượt đạt, không có lỗi JavaScript/tràn ngoài khung; 29 test chức năng liên quan và TypeScript/Vite build đạt. Bảng lịch sử khách giữ cuộn ngang ở màn hẹp, bảng admin chuyển thành thẻ qua CSS hiện có. Đây là kiểm tra giả lập trình duyệt, không phải thử trên mọi thiết bị vật lý.
 
-Gói Locket key được hiển thị ở **Locket Gold** (`/dashboard?tab=locket`) và ngay trong bước **Lựa chọn gói dịch vụ** của màn hình Pro. Bộ lọc **Tất cả** ghép gói Locket thường từ API và gói Pro do admin thêm vào cùng một lưới; **Locket Gold** lọc ngay trong màn hình đó, **Locket Gold Pro 4 in 1** chỉ hiện gói Pro. Mục **Netflix** (`/dashboard?tab=netflix`) chỉ hiển thị thẻ gói Netflix.
+Gói Locket key được hiển thị ở **Locket Gold** (`/dashboard?tab=locket`) và ngay trong bước **Lựa chọn gói dịch vụ** của màn hình Pro. Bộ lọc **Tất cả** ghép gói Locket thường từ API và gói Pro do admin thêm vào cùng một lưới; **Locket Gold** lọc ngay trong màn hình đó, **Locket Gold Pro 6 in 1** chỉ hiện gói Pro. Mục **Netflix** (`/dashboard?tab=netflix`) chỉ hiển thị thẻ gói Netflix.
 
 Danh sách ghép dùng lại bộ thanh toán key hiện có qua chế độ embedded của `NetflixStore`; giá, tồn kho và mã gói lấy nguyên từ catalog API, không tạo bản sao trong bảng gói thủ công. Coin/VietQR của gói thường vẫn mua key; chọn gói Pro vẫn vào wizard thủ công và chỉ chuyển cho admin sau thanh toán. Đổi bộ lọc không remount bộ thanh toán key nên không làm mất QR hoặc tạo thêm đơn. API key lỗi vẫn cho chọn gói Pro.
 
@@ -62,7 +62,7 @@ Các cột `product_type` và `duration_days`/`duration_days_snapshot` được 
 
 ## Locket thủ công
 
-**Pro 4 in 1 (`manual_locket_pro`, cập nhật 08/12/2026):** chỉ nhận username hoặc link Locket do khách nhập, kiểm tra định dạng nội bộ và lưu đúng thông tin cho admin sau thanh toán. Không yêu cầu tra cứu, lookup token, UID hay trạng thái Gold. Có ảnh hướng dẫn khoanh sáng dòng link và nút sao chép; xem [module Pro](locket-pro-module.md). Các mô tả nguồn tra cứu bên dưới áp dụng cho provider thủ công cũ `manual_locket` và các luồng còn yêu cầu xác minh.
+**Pro 6 in 1 (`manual_locket_pro`, cập nhật 08/12/2026):** chỉ nhận username hoặc link Locket do khách nhập, kiểm tra định dạng nội bộ và lưu đúng thông tin cho admin sau thanh toán. Không yêu cầu tra cứu, lookup token, UID hay trạng thái Gold. Có ảnh hướng dẫn khoanh sáng dòng link và nút sao chép; xem [module Pro](locket-pro-module.md). Các mô tả nguồn tra cứu bên dưới áp dụng cho provider thủ công cũ `manual_locket` và các luồng còn yêu cầu xác minh.
 
 `manual_locket_service` ưu tiên hồ sơ từ Account Pool. Nếu không có pool nhưng có `REVENUECAT_PUBLIC_KEY`, chỉ tra cứu handle công khai đã xác minh UID qua `locket.cam`, sau đó đọc subscriber trực tiếp. Tên/ảnh không có được trả null; không tạo hồ sơ giả. Thiếu UID hoặc trạng thái Gold không rõ đều chặn tạo token/thanh toán. UID/link mời không được dùng để vượt bước xác minh khi dùng nguồn công khai.
 

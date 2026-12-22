@@ -17,7 +17,7 @@ describe('Pro catalog and retired sales', () => {
   });
   it('shows the Pro module even when there are no plans', () => {
     renderCatalog([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold Pro 4 in 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold Pro 6 in 1' }));
     expect(screen.getByText('Chưa có gói dịch vụ trong danh mục này.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Spotify Premium' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Photobooth/ })).not.toBeInTheDocument();
@@ -31,7 +31,7 @@ describe('Pro catalog and retired sales', () => {
     ] as PlanItem[]);
     expect(screen.queryByText('Old Photobooth')).not.toBeInTheDocument();
     expect(screen.queryByText('Standalone Spotify')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold Pro 4 in 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Locket Gold Pro 6 in 1' }));
     expect(screen.getByText('Admin Pro plan')).toBeInTheDocument();
     expect(screen.queryByText('Ordinary Locket')).not.toBeInTheDocument();
     expect(screen.queryByText(/Đầy đủ đặc quyền/)).not.toBeInTheDocument();
