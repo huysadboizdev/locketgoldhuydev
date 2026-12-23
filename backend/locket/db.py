@@ -2814,19 +2814,19 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
             # Renewal moves the same activation to the newest QR. A late
             # receipt for an ancestor must remain visible for reconciliation,
             # including a cancelled QR that was renewed before bank delivery.
-            renewed_trial = conn.execute("""WITH RECURSIVE renewals(id) AS (
+            renewed_order = conn.execute("""WITH RECURSIVE renewals(id) AS (
                 SELECT ? UNION
                 SELECT p.id FROM payment_orders p JOIN renewals r
                     ON p.renewed_from_payment_id=r.id WHERE p.user_id=?
                 ) SELECT 1 FROM activation_orders a JOIN renewals r
                     ON a.payment_order_id=r.id
-                    WHERE a.is_pro_trial=1 AND a.payment_order_id!=? LIMIT 1""",
+                    WHERE a.payment_order_id!=? LIMIT 1""",
                 (payment_id, row["user_id"], payment_id)).fetchone()
-            if renewed_trial:
+            if renewed_order:
                 conn.execute("""UPDATE payment_orders SET status='review_needed',
                     bank_transaction_id=?,paid_at=?,updated_at=? WHERE id=?""", (bank_ref, now, now, payment_id))
                 conn.execute("COMMIT")
-                return ("review_needed", "Mã QR dùng thử đã được thay thế. Giao dịch cần được admin đối soát.")
+                return ("review_needed", "Mã QR đã được thay thế. Giao dịch cần được admin đối soát.")
 
         if row["status"] == "expired" and not can_recover_expired:
             conn.execute("ROLLBACK")
@@ -3080,7 +3080,9 @@ def renew_payment_order_tx(old_payment_id, user_id, new_payment_code=None, new_t
             if not redemption or redemption["status"] == "redeemed":
                 conn.execute("ROLLBACK")
                 return ("coupon_reservation_unavailable", "Lượt giữ chỗ của mã giảm giá không còn hợp lệ.")
-            if redemption["status"] == "released":
+            # Checkout may reuse an expired slot without sweeping its reserved
+            # row. Every renewal must reacquire quota under this write lock.
+            if redemption["status"] in ("reserved", "released"):
                 from . import coupon_service
                 coupon_service.sweep_expired_reservations(conn, now)
                 coupon = conn.execute(

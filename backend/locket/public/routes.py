@@ -2120,7 +2120,9 @@ def renew_payment(payment_code):
                     "error": "coupon_reservation_unavailable",
                     "msg": "Lượt giữ chỗ của mã giảm giá không còn hợp lệ.",
                 }), 409
-            if redemption["status"] == "released":
+            # An expired reservation can still say reserved after another
+            # checkout reused its slot. Recheck quota for every renewal.
+            if redemption["status"] in ("reserved", "released"):
                 from .. import coupon_service
                 coupon_service.sweep_expired_reservations(conn, now)
                 coupon = conn.execute(
