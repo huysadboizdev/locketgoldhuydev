@@ -2247,10 +2247,17 @@ def renew_payment(payment_code):
 
 # ---- Direct Coin Purchase Endpoints ----
 
+@bp.after_request
+def coupon_validation_no_store(response):
+    if request.endpoint == bp.name + '.coupon_validate':
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @bp.route("/api/coupons/validate", methods=["POST"])
 @access_required
 def coupon_validate():
-    """Validate coupon code and return quotation for specified plan."""
+    """Read-only coupon quotation for one activation plan or key product."""
     if not validate_csrf():
         return jsonify({
             "success": False,
@@ -2264,17 +2271,28 @@ def coupon_validate():
     body = request.json or {}
     raw_code = str(body.get("code") or "").strip()
     plan_id = body.get("plan_id")
+    product_code = body.get("product_code")
 
     if not raw_code:
         return jsonify({"success": False, "valid": False, "error": "code_required", "msg": "Vui lòng nhập mã giảm giá."}), 400
-    if not plan_id:
+    if 'product_code' in body:
+        from ..netflix.catalog import valid_plan_code
+        if 'plan_id' in body or not valid_plan_code(product_code):
+            return jsonify(success=False, valid=False, error='invalid_target', msg='Vui lòng chọn một sản phẩm hợp lệ.'), 400
+        from ..netflix import service, storage
+        block = service.creation_block(dict(g.current_user))
+        if block:
+            return jsonify(success=False, valid=False, error=block[0], msg='Sản phẩm tạm thời không thể mua.'), 503
+        if not any(p['plan_code'] == product_code for p in storage.list_products(sellable_only=True)):
+            return jsonify(success=False, valid=False, error='plan_unavailable', msg='Sản phẩm hiện không khả dụng.'), 400
+    elif not plan_id:
         return jsonify({"success": False, "valid": False, "error": "plan_id_required", "msg": "Vui lòng chọn gói dịch vụ."}), 400
 
     user_id = g.current_user["id"]
     from .. import coupon_service
     conn = db.get_conn()
     is_valid, coupon, quote, err_code, err_msg = coupon_service.validate_and_quote_coupon(
-        conn, raw_code, plan_id, user_id
+        conn, raw_code, plan_id, user_id, read_only=True, product_code=product_code
     )
 
     if not is_valid:
@@ -2288,6 +2306,9 @@ def coupon_validate():
     return jsonify({
         "success": True,
         "valid": True,
+        "coupon_id": coupon['id'],
+        "ends_at": coupon['ends_at'],
+        "show_on_catalog": bool(coupon['show_on_catalog']),
         "code": coupon["code"],
         "normalized_code": coupon["normalized_code"],
         "coupon_name": coupon["name"],

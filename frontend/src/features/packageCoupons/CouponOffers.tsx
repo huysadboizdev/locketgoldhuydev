@@ -16,6 +16,6 @@ export function CouponOffers({offers, selectedCode, onSelect, disabled = false}:
     </div>)}
     {unavailable && <p role="status" className="text-xs">Mã đã chọn không còn khả dụng. Hãy bỏ mã để tiếp tục.</p>}
     {selectedCode && <button type="button" disabled={disabled} className="min-h-9 text-xs font-semibold underline" onClick={() => onSelect(undefined)}>Bỏ mã giảm giá</button>}
-    <p className="text-[11px] opacity-75">Mỗi tài khoản 1 lượt cho mỗi mã.</p>
+    <p className="text-[11px] opacity-75">{offers.some(offer=>offer.show_on_catalog===false)?'Giới hạn sử dụng theo điều kiện của từng mã.':'Mỗi tài khoản 1 lượt cho mỗi mã.'}</p>
   </section>;
 }

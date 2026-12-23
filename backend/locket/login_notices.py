@@ -142,6 +142,8 @@ def normalize_saved(raw):
 
 
 def _offer(template,user,now,*,year=None,unavailable=False):
+    from .checkout_review import activation_sale_block, PurchaseReviewError
+    from .netflix import service, storage
     cid=template['coupon_id']
     if unavailable or cid is None or (year is not None and template['coupon_year']!=year):
         return None
@@ -154,12 +156,29 @@ def _offer(template,user,now,*,year=None,unavailable=False):
     for plan in plans:
         if not any(plan['supported_platforms'] in ('all',platform) and plan[platform+'_fulfillment_mode']=='manual_contact' for platform in ('ios','android')):
             continue
+        try:
+            activation_sale_block(dict(plan),user)
+        except PurchaseReviewError:
+            continue
         valid,_,quote,_,_=coupon_service.validate_and_quote_coupon(conn,coupon['code'],plan['id'],user['id'],now=now.timestamp(),read_only=True)
         if valid and quote['discount_vnd']>0:
             eligible.append(plan['id'])
-    if not eligible:
+    products=[]
+    # Notice attachment explicitly opts into private coupons too. Only the
+    # coupon's saved product rules may advertise keys; legacy empty scope is Pro.
+    targets={r[0] for r in conn.execute('SELECT plan_code FROM coupon_product_rules WHERE coupon_id=?',(cid,))}
+    if targets and not service.creation_block(user):
+        for product in storage.list_products(sellable_only=True):
+            if product['plan_code'] not in targets:
+                continue
+            valid,_,quote,_,_=coupon_service.validate_and_quote_coupon(conn,coupon['code'],None,user['id'],
+                now=now.timestamp(),read_only=True,product_code=product['plan_code'])
+            if valid and quote['discount_vnd']>0:
+                products.append({'plan_code':product['plan_code'],'product_type':product['product_type'],
+                    'name':product['display_name']})
+    if not eligible and not products:
         return None
-    return {field:coupon[field] for field in ('id','code','name','discount_type','discount_value','max_discount_vnd','min_order_vnd','ends_at')} | {'eligible_plan_ids':eligible}
+    return {field:coupon[field] for field in ('id','code','name','discount_type','discount_value','max_discount_vnd','min_order_vnd','ends_at')} | {'eligible_plan_ids':eligible,'eligible_products':products}
 
 
 def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=None):

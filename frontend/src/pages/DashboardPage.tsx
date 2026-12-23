@@ -31,6 +31,7 @@ import { useOverlay } from '../context/OverlayContext';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { DnsInstructionsCard } from '../components/dns/DnsInstructionsCard';
 import { NetflixStore } from './dashboard/NetflixStore';
+import {notifyCouponApplied} from '../features/packageCoupons/notifyApplied';
 import {
   LayoutDashboard,
   Zap,
@@ -488,7 +489,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {(activeTab === 'locket' || activeTab === 'netflix') && (
-            <NetflixStore userId={user?.id} productType={activeTab} onBalanceChanged={() => loadBalance(true)} onGoToOrders={() => handleTabChange('orders')} />
+            <NetflixStore userId={user?.id} productType={activeTab} onCouponApplied={quote=>notifyCouponApplied(toast,quote,`key:${user?.id}`)} onBalanceChanged={() => loadBalance(true)} onGoToOrders={() => handleTabChange('orders')} />
           )}
 
           {activeTab === 'frames' && <LocketFrames/>}

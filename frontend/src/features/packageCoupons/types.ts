@@ -1,4 +1,5 @@
 export interface PackageCouponOffer {
+  show_on_catalog?: boolean;
   coupon_id: number; code: string; name: string;
   target_type: 'plan' | 'key'; plan_id?: number | null; plan_code?: string | null;
   discount_type: 'percent' | 'fixed_vnd' | 'fixed'; discount_value: number;

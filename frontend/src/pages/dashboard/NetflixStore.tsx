@@ -3,6 +3,7 @@ import { LoaderCircle, RefreshCw, ShieldCheck, Tv } from 'lucide-react';
 import { KeyDeliveryActions } from '../../components/KeyDeliveryActions';
 import {KeyProductCard, type KeyCatalogState} from './KeyProductCard';
 import {usePackageCouponOffers, refreshPackageCouponOffers} from '../../features/packageCoupons/usePackageCouponOffers';
+import {useKeyCouponSelection,type AppliedCoupon} from '../../features/packageCoupons/useKeyCouponSelection';
 import { ApiError } from '../../api/client';
 import {useLiveRefresh} from '../../hooks/useLiveRefresh';
 import { cancelNetflixPayment, createNetflixPayment, fetchNetflixOrder, fetchNetflixOrders, fetchNetflixPaymentStatus, fetchNetflixProducts, purchaseNetflixWithCoin } from '../../api/netflix';
@@ -16,6 +17,7 @@ import {HistoryPagination, type HistoryPageSize} from '../../components/common/H
 
 interface Props {
   userId?: number | null;
+  onCouponApplied?: (quote:AppliedCoupon)=>void;
   onBalanceChanged: () => void;
   productType?: KeyProductType;
   embedded?: boolean;
@@ -42,14 +44,16 @@ const activePayment = (order: NetflixOrder) => order.status === 'awaiting_paymen
   && ACTIVE_PAYMENT_STATUSES.includes(order.payment.status) && order.payment.expires_at > Date.now() / 1000
   ? order.payment : null;
 
-export const NetflixStore: React.FC<Props> = ({ userId, onBalanceChanged, productType, embedded = false, renderCatalog,
+export const NetflixStore: React.FC<Props> = ({ userId, onCouponApplied, onBalanceChanged, productType, embedded = false, renderCatalog,
   historyOnly = false, onGoToOrders, refreshVersion = 0, detailOnly = false, detailOrder, onCloseDetail }) => {
-  const {offers: couponOffers} = usePackageCouponOffers(userId, !historyOnly && !detailOnly);
-  const [selectedCoupons, setSelectedCoupons] = useState<Record<string, string>>({});
-  useEffect(() => {setSelectedCoupons({});}, [userId]);
-  const onSelectCoupon = (plan: string, code?: string) => setSelectedCoupons(previous => ({...previous, [plan]: code || ''}));
+  const {offers: publicCouponOffers} = usePackageCouponOffers(userId, !historyOnly && !detailOnly);
   const [products, setProducts] = useState<NetflixProduct[]>([]);
   const [storeEnabled, setStoreEnabled] = useState(false);
+  const couponSelection=useKeyCouponSelection(userId,productType,products,storeEnabled&&!historyOnly&&!detailOnly,onCouponApplied);
+  const selectedCoupons=couponSelection.selectedCoupons;
+  const quotedOffers=couponSelection.quotedOffers.filter(offer=>offer.show_on_catalog===false||publicCouponOffers.some(current=>current.code===offer.code&&current.plan_code===offer.plan_code));
+  const couponOffers=[...quotedOffers,...publicCouponOffers.filter(offer=>!quotedOffers.some(selected=>selected.code===offer.code&&selected.plan_code===offer.plan_code))];
+  const onSelectCoupon=(plan:string,code?:string)=>{void couponSelection.select(plan,code);};
   const [orders, setOrders] = useState<NetflixOrder[]>([]);
   const [selected, setSelected] = useState<NetflixOrder | null>(null);
   const [payment, setPayment] = useState<NetflixPayment | null>(null);
@@ -398,7 +402,7 @@ export const NetflixStore: React.FC<Props> = ({ userId, onBalanceChanged, produc
       }
       attemptRef.current = null;
       setPendingAttempt(null);
-      onSelectCoupon(product.plan);
+      couponSelection.clear();
       refreshPackageCouponOffers();
       selectedId.current = created.id;
       const generation = ++selectionGeneration.current;
@@ -419,7 +423,7 @@ export const NetflixStore: React.FC<Props> = ({ userId, onBalanceChanged, produc
   };
 
   const requestPurchase = (product: NetflixProduct, method: 'coin' | 'qr', couponCode?: string) => {
-    if (purchaseInFlight.current || attemptRef.current || !storeEnabled || !product.available || product.stock < 1) return;
+    if (couponSelection.checking || purchaseInFlight.current || attemptRef.current || !storeEnabled || !product.available || product.stock < 1) return;
     checkoutReview.request({source: 'keyshop', method, plan: product.plan, ...(couponCode ? {coupon_code: couponCode} : {})}, (_draft, review) => buy(product, method, review.review_token, couponCode));
   };
 
@@ -510,6 +514,7 @@ export const NetflixStore: React.FC<Props> = ({ userId, onBalanceChanged, produc
     </>}
     {message && <p role="status" className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
     {error && <p role="alert" className="rounded-2xl border border-rose-500/20 bg-rose-500/5 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+    {couponSelection.error && <p role="alert" className="rounded-2xl border border-rose-500/20 p-4 text-sm text-rose-600">{couponSelection.error}</p>}
     <PurchaseReviewDialog controller={checkoutReview} />
     {pendingAttempt && <div className="rounded-2xl border border-amber-500/25 p-4 text-sm"><p>Chưa xác định được kết quả lần mua trước. Hãy kiểm tra lại giao dịch đó trước khi mua thêm.</p><button type="button" disabled={!!busyPlan} onClick={() => void buy(pendingAttempt.product, pendingAttempt.method, pendingAttempt.reviewToken, pendingAttempt.couponCode).catch(() => {})} className="seasonal-action mt-3 rounded-xl bg-amber-500 px-4 py-2 font-bold text-zinc-950 disabled:opacity-50">Thử lại đơn đang chờ xác nhận</button></div>}
 
@@ -535,11 +540,11 @@ export const NetflixStore: React.FC<Props> = ({ userId, onBalanceChanged, produc
 
     {!historyOnly && !detailOnly && <div ref={productsAnchor} className="empty:hidden" />}
     {!historyOnly && !detailOnly && (renderCatalog ? renderCatalog({products: visibleProducts, loading, enabled: storeEnabled, busyPlan,
-      couponOffers, selectedCoupons, onSelectCoupon, disabled: !!busyPlan || !!pendingAttempt || checkoutReview.open, onBuy: requestPurchase, onReload: reload}) : <section className="space-y-3">
+      couponOffers, selectedCoupons, onSelectCoupon, disabled: couponSelection.checking || !!busyPlan || !!pendingAttempt || checkoutReview.open, onBuy: requestPurchase, onReload: reload}) : <section className="space-y-3">
       <div className="flex items-end justify-between gap-3"><div><h2 className="text-lg font-extrabold">{productType ? `Chọn gói ${sectionName}` : 'Chọn gói dịch vụ'}</h2><p className="mt-1 text-xs text-zinc-500">Xem thời hạn, giá và số lượng còn lại của từng gói.</p></div><button type="button" onClick={reload} aria-label="Làm mới danh mục" className="rounded-xl border border-zinc-200 p-2 text-zinc-500 hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-white"><RefreshCw className="h-4 w-4" /></button></div>
       {loading ? <div className="flex items-center gap-2 py-10 text-sm text-zinc-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Đang tải gói...</div> : visibleProducts.length === 0 ? <div className="rounded-2xl border border-dashed border-zinc-300 p-7 text-center text-sm text-zinc-500 dark:border-zinc-700">{!storeEnabled ? 'Danh mục đang tạm đóng. Vui lòng quay lại sau.' : `Hiện chưa có gói ${productType ? sectionName : 'dịch vụ'} đang mở bán hoặc kho đã hết. Vui lòng quay lại sau.`}</div> : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {visibleProducts.map((product) => <KeyProductCard key={product.plan} product={product} busy={busyPlan === product.plan}
-          disabled={!!busyPlan || !!pendingAttempt || checkoutReview.open || !storeEnabled || !product.available || product.stock < 1} onBuy={requestPurchase} couponOffers={couponOffers.filter(offer => offer.target_type === 'key' && offer.plan_code === product.plan)} selectedCoupon={selectedCoupons[product.plan]} onSelectCoupon={code => onSelectCoupon(product.plan, code)} />)}
+          disabled={couponSelection.checking || !!busyPlan || !!pendingAttempt || checkoutReview.open || !storeEnabled || !product.available || product.stock < 1} onBuy={requestPurchase} couponOffers={couponOffers.filter(offer => offer.target_type === 'key' && offer.plan_code === product.plan)} selectedCoupon={selectedCoupons[product.plan]} onSelectCoupon={code => onSelectCoupon(product.plan, code)} />)}
       </div>}
     </section>)}
 

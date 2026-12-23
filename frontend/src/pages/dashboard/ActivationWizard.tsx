@@ -1,4 +1,5 @@
 import {refreshPackageCouponOffers} from '../../features/packageCoupons/usePackageCouponOffers';
+import {notifyCouponApplied} from '../../features/packageCoupons/notifyApplied';
 import React, { useState, useEffect, useRef } from 'react';
 import { isManualLocketProvider, manualLocketWaitMessage, isPlanAvailableForNewSale } from '../../utils/manualLocket';
 import {ProInstallationGuide} from '../../features/proRecipient/ProInstallationGuide';
@@ -174,6 +175,12 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const catalogCouponRef=useRef<{planId:number;code:string}|null>(null);
   useEffect(() => () => {couponSeqRef.current += 1;}, []);
   const [couponError, setCouponError] = useState<string | null>(null);
+  useEffect(()=>{
+    couponSeqRef.current++;
+    catalogCouponRef.current=null;
+    offeredCouponRef.current='';
+    setAppliedCoupon(null);setCouponInput('');setCouponError(null);setIsValidatingCoupon(false);
+  },[currentUserId]);
 
   // Payment state
   const [paymentMethod, setPaymentMethod] = useState<'coin' | 'qr'>('coin');
@@ -571,6 +578,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
           final_coin: res.final_coin ?? selectedPlan.price_coin,
           message: res.message,
         });
+        notifyCouponApplied(toast,{code:res.code||cleanCode,discount_vnd:res.discount_vnd??0,final_vnd:res.final_vnd??selectedPlan.price_vnd},`pro:${currentUserId}`);
         // Clear existing QR order so a new one is created with discounted price
         if (qrOrder) {
           setQrOrder(null);
@@ -1050,7 +1058,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             </p>
           </div>
           {includeLocketKeys && serviceScope !== 'pro'
-            ? <NetflixStore userId={currentUserId} productType="locket" embedded onBalanceChanged={onRefreshWallet} renderCatalog={renderPlanCatalog} onGoToOrders={onGoToOrders} />
+            ? <NetflixStore userId={currentUserId} productType="locket" onCouponApplied={quote=>notifyCouponApplied(toast,quote,`key:${currentUserId}`)} embedded onBalanceChanged={onRefreshWallet} renderCatalog={renderPlanCatalog} onGoToOrders={onGoToOrders} />
             : renderPlanCatalog()}
         </div>
       )}

@@ -6,7 +6,7 @@ import {NetflixStore} from '../pages/dashboard/NetflixStore';
 import {PlanCatalog} from '../pages/dashboard/PlanCatalog';
 import {apiClient,ApiError} from '../api/client';
 import * as keyApi from '../api/netflix';
-import {fetchPackageCouponOffers} from '../features/packageCoupons/api';
+import {fetchPackageCouponOffers,validateProductCoupon} from '../features/packageCoupons/api';
 vi.mock('../api/client',async original=>({...await original<typeof import('../api/client')>(),apiClient:vi.fn()}));
 vi.mock('../api/netflix');
 vi.mock('../features/packageCoupons/api');
@@ -18,6 +18,7 @@ const order={id:21,order_code:'TEST21',plan_code:product.plan,plan_name_snapshot
 beforeEach(()=>{
   vi.resetAllMocks();
   vi.mocked(fetchPackageCouponOffers).mockResolvedValue({success:true,offers:[offer]});
+  vi.mocked(validateProductCoupon).mockResolvedValue({success:true,valid:true,normalized_code:offer.code,...offer,show_on_catalog:true});
   vi.mocked(keyApi.fetchNetflixProducts).mockResolvedValue({success:true,data:{products:[product],currency:'VND',enabled:true}});
   vi.mocked(keyApi.fetchNetflixOrders).mockResolvedValue({success:true,items:[],total:0,limit:5,offset:0});
   vi.mocked(keyApi.fetchNetflixOrder).mockResolvedValue({success:true,order});
@@ -35,6 +36,7 @@ it('carries a selected Gold coupon through review and reuses it after a timeout'
   vi.mocked(keyApi.purchaseNetflixWithCoin).mockRejectedValueOnce(new ApiError('Timeout',408));
   render(<OverlayProvider><NetflixStore {...{userId:1,productType:'locket',onBalanceChanged:vi.fn()} as any}/></OverlayProvider>);
   fireEvent.click(await screen.findByRole('button',{name:'Dùng mã ONLYONCE'}));
+  await screen.findByRole('button',{name:'Dùng mã ONLYONCE',pressed:true});
   fireEvent.click(screen.getByRole('button',{name:'Mua bằng Coin'}));
   const dialog=await screen.findByRole('dialog',{name:/kiểm tra.*gói/i});
   expect(apiClient).toHaveBeenCalledWith('/api/checkout/review',expect.objectContaining({body:expect.stringContaining('"coupon_code":"ONLYONCE"')}));
@@ -60,10 +62,18 @@ it('carries a selected Gold coupon through QR review and reserves it on creation
   vi.mocked(fetchPackageCouponOffers).mockResolvedValueOnce({success:true,offers:[offer]}).mockResolvedValue({success:true,offers:[]});
   render(<OverlayProvider><NetflixStore userId={1} productType="locket" onBalanceChanged={vi.fn()}/></OverlayProvider>);
   fireEvent.click(await screen.findByRole('button',{name:'Dùng mã ONLYONCE'}));
+  await screen.findByRole('button',{name:'Dùng mã ONLYONCE',pressed:true});
   fireEvent.click(screen.getByRole('button',{name:'VietQR'}));
   const dialog=await screen.findByRole('dialog',{name:/kiểm tra.*gói/i});
   expect(keyApi.createNetflixPayment).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button',{name:/Xác nhận tạo QR/i}));
   await waitFor(()=>expect(keyApi.createNetflixPayment).toHaveBeenCalledWith('gold-1m',expect.any(String),'coupon-review','ONLYONCE'));
   await waitFor(()=>expect(screen.queryByRole('button',{name:'Dùng mã ONLYONCE'})).not.toBeInTheDocument());
+});
+it('notifies successful application only after a valid key coupon quote',async()=>{
+  const applied=vi.fn();
+  render(<OverlayProvider><NetflixStore {...{userId:1,productType:'locket',onBalanceChanged:vi.fn(),onCouponApplied:applied} as any}/></OverlayProvider>);
+  fireEvent.click(await screen.findByRole('button',{name:'Dùng mã ONLYONCE'}));
+  await waitFor(()=>expect(applied).toHaveBeenCalledWith(expect.objectContaining({code:'ONLYONCE',discount_vnd:5000,final_vnd:95000})));
+  expect(keyApi.purchaseNetflixWithCoin).not.toHaveBeenCalled();expect(keyApi.createNetflixPayment).not.toHaveBeenCalled();
 });
