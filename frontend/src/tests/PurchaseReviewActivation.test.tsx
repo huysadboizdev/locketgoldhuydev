@@ -7,6 +7,8 @@ import {fetchPurchaseReview} from '../api/checkoutReview';
 import * as api from '../api/endpoints';
 import {makeReview} from './purchaseReviewTestSupport';
 import type {PlanItem} from '../types/api';
+import {fetchPackageCouponOffers} from '../features/packageCoupons/api';
+vi.mock('../features/packageCoupons/api',()=>({fetchPackageCouponOffers:vi.fn()}));
 
 vi.mock('../api/checkoutReview', () => ({fetchPurchaseReview: vi.fn()}));
 vi.mock('../hooks/useToast', () => ({useToast: () => ({success: vi.fn()})}));
@@ -29,6 +31,26 @@ beforeEach(() => {
     transfer_code: 'PAY002', amount_vnd: 10000, coin_amount: 10, qr_url: 'https://example.invalid/qr', expires_at: Date.now() / 1000 + 600} as any);
 });
 afterEach(cleanup);
+
+it('applies the coupon chosen on the Pro card to its review and purchase', async () => {
+  vi.mocked(fetchPackageCouponOffers).mockResolvedValue({success:true,offers:[{coupon_id:3,code:'PROONCE',name:'Pro offer',target_type:'plan',plan_id:plan.id,discount_type:'percent',discount_value:10,original_vnd:10000,original_coin:10,discount_vnd:1000,discount_coin:1,final_vnd:9000,final_coin:9,ends_at:null}]});
+  vi.mocked(api.validateCoupon).mockResolvedValue({success:true,valid:true,code:'PROONCE',original_vnd:10000,original_coin:10,discount_vnd:1000,discount_coin:1,final_vnd:9000,final_coin:9} as any);
+  vi.mocked(fetchPurchaseReview).mockImplementation(async draft=>({success:true,review:makeReview(draft,{coupon_code:'PROONCE',discount_vnd:1000,total_vnd:9000,total_coin:9})}));
+  render(<OverlayProvider><ActivationWizard currentUserId={1} plans={[plan]} isLoadingPlans={false} userCoinBalance={100} onRefreshWallet={vi.fn()} onGoToTopup={vi.fn()}/></OverlayProvider>);
+  fireEvent.click(await screen.findByRole('button',{name:'Dùng mã PROONCE'}));
+  fireEvent.click(screen.getByRole('button',{name:/Chọn gói này/i}));
+  fireEvent.change(screen.getByPlaceholderText(/huydev/),{target:{value:'photo.user'}});
+  fireEvent.click(screen.getByRole('button',{name:/Tiếp tục.*liên hệ/}));
+  fireEvent.change(screen.getByLabelText(/Số điện thoại Zalo/),{target:{value:'0912345678'}});
+  fireEvent.click(screen.getByRole('button',{name:/Tiếp tục thanh toán/}));
+  await waitFor(()=>expect(api.validateCoupon).toHaveBeenCalledWith('PROONCE',plan.id));
+  await screen.findByText(/Đã áp dụng mã/i);
+  fireEvent.click(screen.getByRole('button',{name:/Xác nhận thanh toán ngay/}));
+  const dialog=await screen.findByRole('dialog',{name:/kiểm tra.*gói/i});
+  expect(fetchPurchaseReview).toHaveBeenCalledWith(expect.objectContaining({coupon_code:'PROONCE',plan_id:plan.id}));
+  fireEvent.click(within(dialog).getByRole('button',{name:/Xác nhận mua.*9 Coin/i}));
+  await waitFor(()=>expect(api.purchasePlanWithCoin).toHaveBeenCalledWith(expect.objectContaining({coupon_code:'PROONCE',plan_id:plan.id})));
+});
 
 it('manual Pro accepts recipient input without a Gold lookup or renewal gate', async () => {
   render(<OverlayProvider><ActivationWizard plans={[plan]} isLoadingPlans={false} userCoinBalance={100}

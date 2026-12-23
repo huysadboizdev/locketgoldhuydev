@@ -68,6 +68,7 @@ it('creates a coupon using device time and no original schedule snapshot', async
   fireEvent.change(dialog.getByLabelText(/Mã giảm giá \(Code\)/), { target: { value: 'NEW' } });
   fireEvent.change(dialog.getByLabelText(/Tên chương trình/), { target: { value: 'New coupon' } });
   fireEvent.change(dialog.getByLabelText(/Thời gian bắt đầu/), { target: { value: '2027-01-01T00:30' } });
+  fireEvent.click(dialog.getByLabelText('Hiện mã ngay tại gói được chọn'));
   fireEvent.click(dialog.getByRole('button', { name: 'Tạo mã ngay' }));
   await waitFor(() => expect(api.createAdminCoupon).toHaveBeenCalledWith(expect.objectContaining({
     starts_at: new Date('2027-01-01T00:30').getTime() / 1000, ends_at: null,

@@ -488,7 +488,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {(activeTab === 'locket' || activeTab === 'netflix') && (
-            <NetflixStore productType={activeTab} onBalanceChanged={() => loadBalance(true)} onGoToOrders={() => handleTabChange('orders')} />
+            <NetflixStore userId={user?.id} productType={activeTab} onBalanceChanged={() => loadBalance(true)} onGoToOrders={() => handleTabChange('orders')} />
           )}
 
           {activeTab === 'frames' && <LocketFrames/>}

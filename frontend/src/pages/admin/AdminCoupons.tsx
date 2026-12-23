@@ -2,6 +2,9 @@ import { useLatestAdminRequest } from '../../hooks/useLatestAdminRequest';
 import { useAdminRefresh } from '../../hooks/useAdminRefresh';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { fromLocalDateTime, toLocalDateTime } from '../../utils/localDateTime';
+import {fetchAdminCouponTargets} from '../../features/packageCoupons/api';
+import type {CouponTargets} from '../../features/packageCoupons/types';
+import {refreshPackageCouponOffers} from '../../features/packageCoupons/usePackageCouponOffers';
 import {
   Ticket,
   Plus,
@@ -86,6 +89,14 @@ export const AdminCoupons: React.FC = () => {
   }>({ startsAt: null, endsAt: null, startsInput: '', endsInput: '' });
   const [formIsActive, setFormIsActive] = useState<boolean>(true);
   const [formPlanIds, setFormPlanIds] = useState<number[]>([]);
+  const [formProductCodes, setFormProductCodes] = useState<string[]>([]);
+  const [formShowOnCatalog, setFormShowOnCatalog] = useState(true);
+  const [couponTargets, setCouponTargets] = useState<CouponTargets | null>(null);
+  useEffect(() => {
+    let cancelled=false;
+    void fetchAdminCouponTargets().then(result=>{if(!cancelled && result?.success)setCouponTargets(result);}).catch(()=>{});
+    return()=>{cancelled=true;};
+  }, []);
 
   // Stats Modal states
   const [statsModalCoupon, setStatsModalCoupon] = useState<AdminCoupon | null>(null);
@@ -174,6 +185,8 @@ export const AdminCoupons: React.FC = () => {
     scheduleSnapshot.current = { startsAt: null, endsAt: null, startsInput: '', endsInput: '' };
     setFormIsActive(true);
     setFormPlanIds([]);
+    setFormProductCodes([]);
+    setFormShowOnCatalog(true);
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -197,6 +210,8 @@ export const AdminCoupons: React.FC = () => {
     setFormEndsAt(endsInput);
     setFormIsActive(Boolean(coupon.is_active));
     setFormPlanIds(coupon.applicable_plan_ids || []);
+    setFormProductCodes(coupon.applicable_product_codes || []);
+    setFormShowOnCatalog(Boolean(coupon.show_on_catalog));
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -214,6 +229,10 @@ export const AdminCoupons: React.FC = () => {
 
     if (!formName.trim()) {
       setFormError('Vui lòng nhập tên chương trình giảm giá.');
+      return;
+    }
+    if(formShowOnCatalog && !formPlanIds.length && !formProductCodes.length){
+      setFormError('Chọn ít nhất một gói để hiển thị mã giảm giá.');
       return;
     }
 
@@ -280,11 +299,13 @@ export const AdminCoupons: React.FC = () => {
         max_discount_vnd: formDiscountType === 'percent' ? parsedMaxDiscount : null,
         min_order_vnd: formMinOrderVnd,
         usage_limit_total: parsedLimitTotal,
-        usage_limit_per_user: parsedLimitPerUser,
+        usage_limit_per_user: formShowOnCatalog ? 1 : parsedLimitPerUser,
         starts_at: fromLocalDateTime(formStartsAt, scheduleSnapshot.current.startsAt, scheduleSnapshot.current.startsInput),
         ends_at: fromLocalDateTime(formEndsAt, scheduleSnapshot.current.endsAt, scheduleSnapshot.current.endsInput),
         is_active: formIsActive,
         plan_ids: formPlanIds,
+        product_codes: formProductCodes,
+        show_on_catalog: formShowOnCatalog,
       };
 
       if (editingCoupon) {
@@ -296,6 +317,7 @@ export const AdminCoupons: React.FC = () => {
       }
 
       setIsModalOpen(false);
+      refreshPackageCouponOffers();
       setTimeout(() => setNotice(null), 3000);
       loadCoupons();
     } catch (err: any) {
@@ -310,6 +332,7 @@ export const AdminCoupons: React.FC = () => {
     try {
       const newStatus = !coupon.is_active;
       await toggleAdminCoupon(coupon.id, newStatus);
+      refreshPackageCouponOffers();
       setCoupons((prev) =>
         prev.map((c) => (c.id === coupon.id ? { ...c, is_active: newStatus } : c))
       );
@@ -383,7 +406,7 @@ export const AdminCoupons: React.FC = () => {
             <span>Quản Lý Mã Giảm Giá (Coupons)</span>
           </h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Tổng cộng <span className="font-bold text-amber-400">{totalCoupons}</span> mã giảm giá áp dụng cho gói kích hoạt Locket Gold qua Coin và VietQR.
+            Tổng cộng <span className="font-bold text-amber-400">{totalCoupons}</span> mã giảm giá áp dụng cho Pro 6in1, Locket Gold và Netflix qua Coin và VietQR.
           </p>
         </div>
 
@@ -557,9 +580,9 @@ export const AdminCoupons: React.FC = () => {
 
                       {/* Applicable Plans */}
                       <td data-label="Gói Áp Dụng" className="py-3.5 px-4">
-                        {coupon.applicable_plan_ids && coupon.applicable_plan_ids.length > 0 ? (
+                        {(coupon.applicable_plan_ids?.length || coupon.applicable_product_codes?.length) ? (
                           <div className="flex flex-wrap gap-1 max-w-[180px]">
-                            {coupon.applicable_plan_ids.map((pid) => {
+                            {(coupon.applicable_plan_ids || []).map((pid) => {
                               const plan = availablePlans.find((p) => p.id === pid);
                               return (
                                 <span
@@ -570,12 +593,14 @@ export const AdminCoupons: React.FC = () => {
                                 </span>
                               );
                             })}
+                            {(coupon.applicable_product_codes || []).map(code=><span key={`key:${code}`} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">{couponTargets?.products.find(product=>product.plan_code===code)?.name || code}</span>)}
                           </div>
                         ) : (
                           <span className="text-emerald-400 font-medium text-[11px]">
-                            Tất cả các gói
+                            {coupon.show_on_catalog ? 'Không còn gói áp dụng' : 'Tất cả gói kích hoạt'}
                           </span>
                         )}
+                        {Boolean(coupon.show_on_catalog) && <p className="mt-1 text-[10px] text-amber-400">Hiện tại gói · 1 lượt/tài khoản</p>}
                       </td>
 
                       {/* Status Toggle */}
@@ -836,6 +861,7 @@ export const AdminCoupons: React.FC = () => {
               <input id="admin-admincoupons-9"
                 type="number"
                 value={formUsageLimitPerUser}
+                readOnly={formShowOnCatalog}
                 onChange={(e) => setFormUsageLimitPerUser(e.target.value)}
                 placeholder="Mặc định: 1 lượt/khách"
                 min={1}
@@ -874,12 +900,15 @@ export const AdminCoupons: React.FC = () => {
 
           {/* Row 6: Applicable Plans Multiselect */}
           <div>
+            <label className="mb-3 flex min-h-11 items-center gap-2 font-bold text-amber-300"><input type="checkbox" checked={formShowOnCatalog}
+              onChange={event=>{setFormShowOnCatalog(event.target.checked);if(event.target.checked)setFormUsageLimitPerUser('1');}}/>Hiện mã ngay tại gói được chọn</label>
+            {formShowOnCatalog && <p className="mb-3 text-[11px] text-zinc-400">Khách đủ điều kiện thấy mã tại gói. Mỗi tài khoản chỉ dùng mỗi mã một lần trên toàn bộ các gói được chọn.</p>}
             <label className="block font-bold text-zinc-300 mb-1">
-              Gói dịch vụ được áp dụng (Không chọn = Tất cả gói trong danh sách này)
+              Chọn riêng gói áp dụng
             </label>
-            <p className="mb-2 text-[11px] text-zinc-400">Mã dùng cho mua gói dịch vụ như Locket Gold Pro. Không áp dụng nạp ví hoặc cửa hàng key Netflix/Locket.</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
-              {availablePlans.map((plan) => {
+            <p className="mb-2 text-[11px] text-zinc-400">Chọn gói Pro 6in1, Locket Gold hoặc Netflix. Gói dùng thử, nạp ví và quà giới thiệu không dùng coupon. Mã riêng tư cũ không chọn gói vẫn giữ phạm vi gói kích hoạt trước đây.</p>
+            <fieldset className="rounded-xl border border-zinc-800 p-3"><legend className="px-1 font-bold">Pro 6in1</legend><div className="grid grid-cols-2 gap-2">
+              {(couponTargets?.plans || availablePlans.filter(plan=>plan.activation_provider==='manual_locket_pro' && plan.price_vnd!==5000)).map((plan) => {
                 const isChecked = formPlanIds.includes(plan.id);
                 return (
                   <label
@@ -902,7 +931,11 @@ export const AdminCoupons: React.FC = () => {
                   </label>
                 );
               })}
-            </div>
+            </div></fieldset>
+            {(['locket','netflix'] as const).map(kind=><fieldset key={kind} className="mt-3 rounded-xl border border-zinc-800 p-3"><legend className="px-1 font-bold">{kind==='locket'?'Locket Gold':'Netflix'}</legend><div className="grid grid-cols-2 gap-2">
+              {(couponTargets?.products || []).filter(product=>product.product_type===kind).map(product=><label key={product.plan_code} className="flex min-h-9 items-center gap-2 text-[11px] text-zinc-300"><input type="checkbox" checked={formProductCodes.includes(product.plan_code)} onChange={event=>setFormProductCodes(current=>event.target.checked?[...current,product.plan_code]:current.filter(code=>code!==product.plan_code))}/>{product.name}</label>)}
+              {!couponTargets?.products.some(product=>product.product_type===kind) && <p className="text-[11px] text-zinc-500">Chưa có gói trong danh mục.</p>}
+            </div></fieldset>)}
           </div>
 
           {/* Row 7: Active Toggle */}

@@ -205,14 +205,19 @@ def set_product(plan_code, *, display_name, retail_price_vnd, is_enabled):
     return get_product(plan_code)
 
 
-def checkout(user_id, plan_code, method, idempotency_key, *, before_create, review_token=None):
+def checkout(user_id, plan_code, method, idempotency_key, *, before_create, review_token=None, coupon_code=None):
     """Replay first, then check new-sale policy and atomically debit/reserve stock.
 
     before_create must only read local policy; it runs under the write lock.
     """
     conn = db.get_conn()
     now = time.time()
-    fingerprint = hashlib.sha256(json.dumps({"plan": plan_code, "method": method}, sort_keys=True).encode()).hexdigest()
+    from .. import coupon_service
+    normalized_coupon = coupon_service.normalize_code(coupon_code) if coupon_code and str(coupon_code).strip() else None
+    fingerprint_payload = {"plan": plan_code, "method": method}
+    if normalized_coupon:
+        fingerprint_payload['coupon_code'] = normalized_coupon
+    fingerprint = hashlib.sha256(json.dumps(fingerprint_payload, sort_keys=True).encode()).hexdigest()
     try:
         conn.execute("BEGIN IMMEDIATE")
         old = conn.execute("SELECT * FROM netflix_orders WHERE user_id=? AND idempotency_key=?", (user_id, idempotency_key)).fetchone()
@@ -234,11 +239,19 @@ def checkout(user_id, plan_code, method, idempotency_key, *, before_create, revi
             conn.execute("ROLLBACK")
             return "product_unavailable", None
         price = int(product["retail_price_vnd"])
+        original_price = price
+        coupon = quote = None
+        if normalized_coupon:
+            valid, coupon, quote, error, _ = coupon_service.validate_and_quote_coupon(conn, normalized_coupon, None, user_id, product_code=plan_code)
+            if not valid:
+                conn.execute("ROLLBACK")
+                return error, None
+            price = quote['final_vnd']
         coins = price // 1000
         from ..checkout_review import key_terms, review_enabled, verify_review
         if review_enabled(review_token):
             user = dict(conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
-            verify_review(review_token, user_id, key_terms(product, user, method))
+            verify_review(review_token, user_id, key_terms(product, user, method, quote=quote, coupon_code=normalized_coupon))
         order_code = ("LK-" if product["product_type"] == "locket" else "NF-") + secrets.token_hex(8).upper()
         request_id = "LKH-NF-" + secrets.token_hex(12).upper()
         payment_id = None
@@ -270,9 +283,20 @@ def checkout(user_id, plan_code, method, idempotency_key, *, before_create, revi
             unit_price_vnd,amount_vnd,coin_amount,payment_method,payment_order_id,status,idempotency_key,idempotency_hash,
             provider_request_id,created_at,updated_at,product_type,duration_days_snapshot)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (order_code,user_id,plan_code,product["display_name"],product["months"],price,price,coins,method,payment_id,status,
+            (order_code,user_id,plan_code,product["display_name"],product["months"],original_price,price,coins,method,payment_id,status,
              idempotency_key,fingerprint,request_id,now,now,product["product_type"],product["duration_days"]))
         order_id = cur.lastrowid
+        conn.execute("UPDATE netflix_orders SET original_price_vnd_snapshot=?,discount_vnd_snapshot=?,coupon_id=?,coupon_code_snapshot=? WHERE id=?",
+            (original_price, quote['discount_vnd'] if quote else 0, coupon['id'] if coupon else None, normalized_coupon, order_id))
+        if coupon:
+            if method == 'qr':
+                conn.execute("UPDATE payment_orders SET original_price_vnd_snapshot=?,discount_vnd_snapshot=?,coupon_id=?,coupon_code_snapshot=? WHERE id=?",
+                    (original_price,quote['discount_vnd'],coupon['id'],normalized_coupon,payment_id))
+                redemption_id = coupon_service.reserve_coupon_for_payment(conn,coupon['id'],user_id,payment_id,None,
+                    original_price,quote['discount_vnd'],price,ttl_seconds=payment_service.get_payment_ttl_seconds())
+            else:
+                redemption_id = coupon_service.record_coin_redemption(conn,coupon['id'],user_id,None,original_price,quote['discount_vnd'],price)
+            conn.execute('UPDATE coupon_redemptions SET key_order_id=? WHERE id=?',(order_id,redemption_id))
         if method == "qr":
             conn.execute("UPDATE netflix_products SET provider_stock=MAX(0,provider_stock-1),updated_at=? WHERE plan_code=?", (now,plan_code))
             conn.execute("UPDATE netflix_orders SET stock_reserved=1 WHERE id=?", (order_id,))
@@ -376,6 +400,8 @@ def enqueue_paid_payment(payment_id):
 
 def _release_unpaid_order_tx(conn, order, now):
     """Caller holds the write lock and has verified no paid QR in the lineage."""
+    from ..coupon_service import release_reserved_coupon
+    release_reserved_coupon(conn, order["payment_order_id"], now)
     if order["stock_reserved"]:
         conn.execute("""UPDATE netflix_products SET
             provider_stock=provider_stock+CASE WHEN provider_stock_deficit>0 THEN 0 ELSE 1 END,

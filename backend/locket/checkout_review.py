@@ -143,7 +143,7 @@ def activation_terms(plan, method, platform, username, contact_zalo=None,
         "warranty_months": plan.get("warranty_months"), "warranty_policy": plan.get("warranty_policy")}}
 
 
-def key_terms(product, user, method):
+def key_terms(product, user, method, *, quote=None, coupon_code=None):
     product = dict(product)
     kind = product["product_type"]
     days = product.get("duration_days")
@@ -155,7 +155,7 @@ def key_terms(product, user, method):
         "notices": ["Key được giao trong chi tiết đơn hàng sau khi thanh toán và xử lý thành công.",
             "Bạn tự nhập key tại https://dichvuchat.com/?tab=" + kind + ".",
             "Gói chưa công bố chính sách bảo hành."],
-        **_price_fields(int(product["retail_price_vnd"]), None, None)}
+        **_price_fields(int(product["retail_price_vnd"]), quote, coupon_code)}
     return {"review": review, "policy": {"plan": product["plan_code"], "provider": "netflix_keyshop"}}
 
 
@@ -254,7 +254,13 @@ def create_review():
             if (not product or not product["is_enabled"] or not product["provider_available"]
                     or product["provider_stock"] < 1 or product["retail_price_vnd"] < 1000):
                 raise PurchaseReviewError("OUT_OF_STOCK", 409)
-            terms = key_terms(product, user, body["method"])
+            quote = None
+            code = body.get('coupon_code')
+            if code:
+                valid, _, quote, error, msg = coupon_service.validate_and_quote_coupon(conn,code,None,user['id'],read_only=True,product_code=body['plan'])
+                if not valid:
+                    raise PurchaseReviewError(error,message=msg)
+            terms = key_terms(product, user, body["method"],quote=quote,coupon_code=code)
         now = int(time.time())
         token = _serializer().dumps({"purpose": REVIEW_SALT, "user_id": user["id"], "digest": _digest(terms)})
         wallet = conn.execute("SELECT balance_coin FROM wallets WHERE user_id=?", (user["id"],)).fetchone()

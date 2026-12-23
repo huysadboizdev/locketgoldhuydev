@@ -2641,3 +2641,12 @@ def platform_config():
     if apk_sha256:
         payload["apk_sha256"] = apk_sha256.strip()
     return jsonify(payload)
+
+
+@bp.get('/api/coupons/offers')
+@access_required
+def coupon_offers():
+    from ..catalog_coupons import offers
+    response = jsonify(success=True, offers=offers(db.get_conn(), g.current_user))
+    response.headers['Cache-Control'] = 'no-store'
+    return response

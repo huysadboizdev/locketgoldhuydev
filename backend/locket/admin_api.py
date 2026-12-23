@@ -2068,6 +2068,13 @@ def audit_logs_list():
 
 # ---- Coupons Management ----
 
+@admin_api_bp.get("/coupons/targets")
+@admin_token_required
+def coupons_targets():
+    from .catalog_coupons import targets
+    return jsonify(success=True, **targets(db.get_conn()))
+
+
 @admin_api_bp.route("/coupons", methods=["GET"])
 @admin_token_required
 def coupons_list():
@@ -2135,6 +2142,8 @@ def coupons_create():
             is_active=is_active,
             plan_ids=plan_ids,
             admin_user_id=admin_user_id,
+            product_codes=data.get("product_codes", []),
+            show_on_catalog=data.get("show_on_catalog", False),
         )
         _audit("coupon_create", "coupon", created["id"], before=None, after=created)
         return jsonify({"success": True, "coupon": created, "msg": "Tạo mã giảm giá thành công."}), 201
@@ -2211,6 +2220,8 @@ def coupons_update(coupon_id):
             ends_at=ends_at_ts if "ends_at" in data else current["ends_at"],
             is_active=is_active,
             plan_ids=plan_ids,
+            product_codes=data.get("product_codes"),
+            show_on_catalog=data.get("show_on_catalog"),
         )
         _audit("coupon_update", "coupon", coupon_id, before=current, after=updated)
         return jsonify({"success": True, "coupon": updated, "msg": "Cập nhật mã giảm giá thành công."})

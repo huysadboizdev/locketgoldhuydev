@@ -7,6 +7,7 @@ import {ProBenefits} from '../../features/proCatalog/ProBenefits';
 import {splitProBenefits} from '../../features/proCatalog/benefits';
 import {isProTrial, useProTrial} from '../../features/proTrial/useProTrial';
 import {ProTrialNotice} from '../../features/proTrial/ProTrialNotice';
+import type {PackageCouponOffer} from '../../features/packageCoupons/types';
 import './planDetails.css';
 import {
   Apple,
@@ -28,6 +29,7 @@ interface PlanDetailsModalProps {
   onSelect: (plan: PlanItem) => void;
   isSelected?: boolean;
   selectionDisabled?: boolean;
+  couponOffer?: PackageCouponOffer | null;
 }
 
 export const formatVND = (price: number): string => {
@@ -52,6 +54,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
   onSelect,
   isSelected = false,
   selectionDisabled = false,
+  couponOffer,
 }) => {
   const primaryButtonRef = useRef<HTMLButtonElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -158,6 +161,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
         {/* Modal Body - Scrollable */}
         <div className="plan-details-body min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
           {isProTrial(plan) && <ProTrialNotice state={trial} />}
+          {couponOffer && <p className="rounded-xl bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">Mã {couponOffer.code} · Còn {formatVND(couponOffer.final_vnd)} · {formatCoin(couponOffer.final_coin)}</p>}
           <div>
             <h2
               id="plan-details-title"
@@ -183,7 +187,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               </span>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400 tracking-tight">
-                  {formatVND(freeTrial ? 0 : plan.price_vnd)}
+                  {formatVND(freeTrial ? 0 : couponOffer?.final_vnd ?? plan.price_vnd)}
                 </span>
               </div>
             </div>
@@ -195,7 +199,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
               <div className="flex items-center sm:justify-end gap-2 mt-0.5">
                 <span className="inline-flex items-center gap-1 font-bold text-sm sm:text-base text-zinc-800 dark:text-zinc-200">
                   <Coins className="h-4 w-4 text-amber-500" />
-                  <span>{formatCoin(freeTrial ? 0 : plan.price_coin)}</span>
+                  <span>{formatCoin(freeTrial ? 0 : couponOffer?.final_coin ?? plan.price_coin)}</span>
                 </span>
                 <span className="text-zinc-400">·</span>
                 <span className="inline-flex items-center gap-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 font-medium">

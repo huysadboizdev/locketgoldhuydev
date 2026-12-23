@@ -1,3 +1,4 @@
+import {refreshPackageCouponOffers} from '../../features/packageCoupons/usePackageCouponOffers';
 import React, { useState, useEffect, useRef } from 'react';
 import { isManualLocketProvider, manualLocketWaitMessage, isPlanAvailableForNewSale } from '../../utils/manualLocket';
 import {ProInstallationGuide} from '../../features/proRecipient/ProInstallationGuide';
@@ -170,6 +171,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const couponSeqRef = useRef(0);
   const offeredPlanRef=useRef('');
   const offeredCouponRef=useRef('');
+  const catalogCouponRef=useRef<{planId:number;code:string}|null>(null);
   useEffect(() => () => {couponSeqRef.current += 1;}, []);
   const [couponError, setCouponError] = useState<string | null>(null);
 
@@ -319,7 +321,8 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   const currentStepNumber = getActiveSteps().findIndex((s) => s.id === currentStep) + 1;
 
   // Step 1: Select plan
-  const handleSelectPlan = (plan: PlanItem) => {
+  const handleSelectPlan = (plan: PlanItem, couponCode?: string) => {
+    catalogCouponRef.current = couponCode ? {planId: plan.id, code: couponCode} : null;
     setCompletedFreeTrial(false);
     couponSeqRef.current += 1;
     setIsValidatingCoupon(false);
@@ -523,6 +526,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
     if (!qrOrder) return true;
     try {
       await cancelPayment(qrOrder.payment_ref || qrOrder.payment_code);
+      refreshPackageCouponOffers();
       setQrOrder(null);
       qrAttemptRef.current = null;
       return true;
@@ -602,6 +606,13 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   useEffect(()=>{
     if(!currentUserId || currentStep!=='payment' || !selectedPlan || isTrialPlan || selectedPlan.activation_provider!=='manual_locket_pro'
       || appliedCoupon || couponInput.trim() || isValidatingCoupon || qrOrder || pendingPurchase || checkoutReview.open || isProcessingPayment) return;
+    const selectedOffer=catalogCouponRef.current;
+    if(selectedOffer?.planId===selectedPlan.id) {
+      catalogCouponRef.current=null;
+      setCouponInput(selectedOffer.code);
+      void handleApplyCoupon(selectedOffer.code);
+      return;
+    }
     const offer=readPendingOffer(currentUserId);
     if(!offer || !offer.planIds.includes(selectedPlan.id)) return;
     const token=`${currentUserId}:${offer.code}:${selectedPlan.id}`;
@@ -675,6 +686,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
       }
       attemptRef.current = null;
       setPendingPurchase(null);
+      refreshPackageCouponOffers();
       return 'created';
     } catch (reason) {
       const uncertain = !(reason instanceof ApiError) || reason.status === 0 || reason.status === 408 || reason.status >= 500;
@@ -895,6 +907,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
   };
 
   const handleReset = () => {
+    catalogCouponRef.current=null;
     setCompletedFreeTrial(false);
     couponSeqRef.current += 1;
     setIsValidatingCoupon(false);
@@ -960,7 +973,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
 
   const renderPlanCatalog = (keyCatalog?: KeyCatalogState) => <PlanCatalog
     plans={plans.filter(isPlanAvailableForNewSale)} isLoading={isLoadingPlans}
-    selectedPlanId={selectedPlan?.id} onSelectPlan={handleSelectPlan} keyCatalog={keyCatalog} serviceScope={serviceScope} />;
+    couponUserId={currentUserId} selectedPlanId={selectedPlan?.id} onSelectPlan={handleSelectPlan} keyCatalog={keyCatalog} serviceScope={serviceScope} />;
 
   return (
     <div className="space-y-5">
@@ -1037,7 +1050,7 @@ export const ActivationWizard: React.FC<ActivationWizardProps> = ({
             </p>
           </div>
           {includeLocketKeys && serviceScope !== 'pro'
-            ? <NetflixStore productType="locket" embedded onBalanceChanged={onRefreshWallet} renderCatalog={renderPlanCatalog} onGoToOrders={onGoToOrders} />
+            ? <NetflixStore userId={currentUserId} productType="locket" embedded onBalanceChanged={onRefreshWallet} renderCatalog={renderPlanCatalog} onGoToOrders={onGoToOrders} />
             : renderPlanCatalog()}
         </div>
       )}

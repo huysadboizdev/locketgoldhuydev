@@ -873,6 +873,8 @@ def init(force=False):
         migrate_spotify(conn)
         from .netflix.storage import migrate as migrate_netflix
         migrate_netflix(conn)
+        from .catalog_coupons import migrate as migrate_catalog_coupons
+        migrate_catalog_coupons(conn)
 
         from .pro_trial import migrate as migrate_pro_trial
         migrate_pro_trial(conn)
@@ -2853,6 +2855,13 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
             conn.execute("ROLLBACK")
             return ("error", f"Không thể xác nhận đơn ở trạng thái '{row['status']}'.")
 
+        from .catalog_coupons import prepare_coupon_payment
+        if not prepare_coupon_payment(conn,row,now,manual_override=manual_override):
+            conn.execute("""UPDATE payment_orders SET status='review_needed',bank_transaction_id=?,paid_at=?,updated_at=?
+                WHERE id=?""", (bank_ref,now,now,payment_id))
+            conn.execute("COMMIT")
+            return ("review_needed", "Coupon quota requires reconciliation for this late payment.")
+
         # Update payment order
         conn.execute(
             """UPDATE payment_orders
@@ -2940,6 +2949,10 @@ def confirm_payment_order_tx(payment_id, bank_transaction_id, audit_context=None
             netflix_order = netflix_storage._order_for_payment_tx(conn, payment_id, user_id)
             if netflix_order and netflix_order["amount_vnd"] == row["amount_vnd"]:
                 notification_outbox.enqueue(conn, netflix_order["id"], "paid", now, payment_id=payment_id)
+                # Keyshop accepts an ancestor QR receipt after renewal. Its
+                # coupon hold follows the key order to the current QR.
+                conn.execute("""UPDATE coupon_redemptions SET status='redeemed',redeemed_at=?,released_at=NULL
+                    WHERE key_order_id=? AND status='reserved'""", (now,netflix_order["id"]))
 
         # Confirm any reserved coupon redemption for this payment order
         from . import coupon_service
@@ -4882,6 +4895,7 @@ def get_coupon_by_id(coupon_id, conn=None):
     d = dict(row)
     rules = c.execute("SELECT plan_id FROM coupon_plan_rules WHERE coupon_id = ?", (coupon_id,)).fetchall()
     d["applicable_plan_ids"] = [r["plan_id"] for r in rules]
+    d["applicable_product_codes"] = [r[0] for r in c.execute("SELECT plan_code FROM coupon_product_rules WHERE coupon_id=?", (d["id"],))]
     return d
 
 
@@ -4898,6 +4912,7 @@ def get_coupon_by_code(code, conn=None):
     d = dict(row)
     rules = c.execute("SELECT plan_id FROM coupon_plan_rules WHERE coupon_id = ?", (d["id"],)).fetchall()
     d["applicable_plan_ids"] = [r["plan_id"] for r in rules]
+    d["applicable_product_codes"] = [r[0] for r in c.execute("SELECT plan_code FROM coupon_product_rules WHERE coupon_id=?", (d["id"],))]
     return d
 
 
@@ -4959,6 +4974,7 @@ def list_coupons(search=None, status_filter=None, limit=50, offset=0, conn=None)
 
         rules = c.execute("SELECT plan_id FROM coupon_plan_rules WHERE coupon_id = ?", (cid,)).fetchall()
         item["applicable_plan_ids"] = [pr["plan_id"] for pr in rules]
+        item["applicable_product_codes"] = [r[0] for r in c.execute("SELECT plan_code FROM coupon_product_rules WHERE coupon_id=?", (cid,))]
 
         total_used = item["reserved_count"] + item["redeemed_count"]
         item["total_used"] = total_used
@@ -4978,7 +4994,7 @@ def list_coupons(search=None, status_filter=None, limit=50, offset=0, conn=None)
 def create_coupon(code, name, discount_type, discount_value, description=None,
                   max_discount_vnd=None, min_order_vnd=0, usage_limit_total=None,
                   usage_limit_per_user=None, starts_at=None, ends_at=None,
-                  is_active=1, plan_ids=None, admin_user_id=None):
+                  is_active=1, plan_ids=None, admin_user_id=None, product_codes=None, show_on_catalog=False):
     from . import coupon_service
     norm = coupon_service.normalize_code(code)
 
@@ -5046,6 +5062,8 @@ def create_coupon(code, name, discount_type, discount_value, description=None,
             ),
         )
         new_id = cur.lastrowid
+        from .catalog_coupons import save_targets
+        save_targets(conn, new_id, product_codes if product_codes is not None else [], show_on_catalog, valid_plan_ids)
 
         if valid_plan_ids:
             for pid in valid_plan_ids:
@@ -5068,7 +5086,7 @@ def update_coupon(coupon_id, name=None, description=None, discount_type=None,
                   discount_value=None, max_discount_vnd=_COUPON_UNSET,
                   min_order_vnd=_COUPON_UNSET, usage_limit_total=_COUPON_UNSET,
                   usage_limit_per_user=_COUPON_UNSET, starts_at=_COUPON_UNSET,
-                  ends_at=_COUPON_UNSET, is_active=None, plan_ids=None):
+                  ends_at=_COUPON_UNSET, is_active=None, plan_ids=None, product_codes=None, show_on_catalog=None):
     conn = get_conn()
     now = time.time()
     try:
@@ -5151,6 +5169,8 @@ def update_coupon(coupon_id, name=None, description=None, discount_type=None,
                     (coupon_id, pid),
                 )
 
+        from .catalog_coupons import save_targets
+        save_targets(conn, coupon_id, product_codes, show_on_catalog, valid_plan_ids)
         conn.execute("COMMIT")
         return get_coupon_by_id(coupon_id)
     except Exception:

@@ -4,6 +4,8 @@ import { SPOTIFY_DESCRIPTION, formatSpotifyDuration } from '../../utils/spotify'
 import { PlanItem } from '../../types/api';
 import {KeyProductCard, type KeyCatalogState} from './KeyProductCard';
 import {ProPlanCard} from '../../features/proCatalog/ProPlanCard';
+import {usePackageCouponOffers} from '../../features/packageCoupons/usePackageCouponOffers';
+import type {PackageCouponOffer} from '../../features/packageCoupons/types';
 import {
   Apple,
   Smartphone,
@@ -26,7 +28,8 @@ interface PlanCatalogProps {
   plans: PlanItem[];
   isLoading: boolean;
   selectedPlanId?: number | null;
-  onSelectPlan: (plan: PlanItem) => void;
+  onSelectPlan: (plan: PlanItem, couponCode?: string) => void;
+  couponUserId?: number | null;
   keyCatalog?: KeyCatalogState;
   serviceScope?: 'pro';
 }
@@ -38,7 +41,10 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
   onSelectPlan,
   keyCatalog,
   serviceScope,
+  couponUserId,
 }) => {
+  const {offers} = usePackageCouponOffers(couponUserId);
+  const [selectedCoupon, setSelectedCoupon] = useState<PackageCouponOffer | null>(null);
   const [activeModalPlan, setActiveModalPlan] = useState<PlanItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedFilter, setServiceFilter] = useState<'all' | 'locket' | 'manual_locket_pro'>('all');
@@ -53,6 +59,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
 
   const handleOpenPlanDetails = (plan: PlanItem) => {
     if (selectionBlocked) return;
+    setSelectedCoupon(null);
     setActiveModalPlan(plan);
     setIsModalOpen(true);
   };
@@ -63,7 +70,8 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
 
   const handleConfirmSelect = (plan: PlanItem) => {
     if (selectionBlocked) return;
-    onSelectPlan(plan);
+    if (selectedCoupon) onSelectPlan(plan, selectedCoupon.code);
+    else onSelectPlan(plan);
   };
 
   if (isLoading) {
@@ -113,9 +121,12 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
       <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${serviceFilter==='manual_locket_pro'?'pro-catalog-grid 2xl:grid-cols-3':'2xl:grid-cols-4'} gap-3 sm:gap-4 items-stretch`}>
         {showKeys && keyCatalog && keyProducts.map((product) => <KeyProductCard key={`key-${product.plan}`} product={product}
           busy={keyCatalog.busyPlan === product.plan} disabled={keyCatalog.disabled || !keyCatalog.enabled || !product.available || product.stock <= 0}
-          onBuy={keyCatalog.onBuy} />)}
+          onBuy={keyCatalog.onBuy} couponOffers={keyCatalog.couponOffers?.filter(offer => offer.plan_code === product.plan)}
+          selectedCoupon={keyCatalog.selectedCoupons?.[product.plan]} onSelectCoupon={code => keyCatalog.onSelectCoupon?.(product.plan, code)} />)}
         {salePlans.filter(matchesFilter).map((plan) => {
-          if(plan.activation_provider==='manual_locket_pro') return <ProPlanCard key={plan.id} plan={plan} selected={selectedPlanId===plan.id} blocked={selectionBlocked} onOpen={handleOpenPlanDetails}/>;
+          if(plan.activation_provider==='manual_locket_pro') return <ProPlanCard key={plan.id} plan={plan} selected={selectedPlanId===plan.id} blocked={selectionBlocked} onOpen={handleOpenPlanDetails}
+            couponOffers={offers.filter(offer => offer.target_type === 'plan' && offer.plan_id === plan.id)}
+            onChooseCoupon={(chosenPlan, offer) => {if (!selectionBlocked) {setSelectedCoupon(offer); setActiveModalPlan(chosenPlan); setIsModalOpen(true);}}}/>;
           const isSelected = selectedPlanId === plan.id;
           const isOutOfStock = plan.inventory_status === 'out_of_stock';
           const isPopular = Boolean(plan.is_popular);
@@ -280,6 +291,7 @@ export const PlanCatalog: React.FC<PlanCatalogProps> = ({
         onSelect={handleConfirmSelect}
         isSelected={activeModalPlan ? selectedPlanId === activeModalPlan.id : false}
         selectionDisabled={selectionBlocked}
+        couponOffer={selectedCoupon}
       />
     </>
   );

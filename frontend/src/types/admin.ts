@@ -483,6 +483,8 @@ export interface AdminCoupon {
   created_at: number;
   updated_at: number;
   applicable_plan_ids?: number[];
+  applicable_product_codes?: string[];
+  show_on_catalog?: boolean | number;
   reserved_count?: number;
   redeemed_count?: number;
   released_count?: number;
