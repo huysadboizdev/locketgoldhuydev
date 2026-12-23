@@ -42,6 +42,7 @@ export interface LoginNotice {
   button_text: string;
   button_url: string;
   coupon: LoginNoticeCoupon | null;
+  coupons?: LoginNoticeCoupon[];
   valid_until: string | null;
 }
 export interface LoginNoticeResponse {success: boolean; notice: LoginNotice | null; reason?: string; preview?: boolean; server_now?: string}

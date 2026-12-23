@@ -152,8 +152,9 @@ def test_preview_disabled_config_no_writes_and_forced_unavailable(notices):
     assert state(s)==before
 
 
+@pytest.mark.parametrize('public',[False,True])
 @pytest.mark.parametrize('kind',['inactive','expired','future','minimum','total_limit','scope','zero_discount','out_of_stock'])
-def test_ineligible_coupon_not_advertised(notices,kind):
+def test_ineligible_coupon_not_advertised(notices,kind,public):
     s=notices;pid=pro(s)
     changes={}
     now=at('2026-04-15T12:00:00+07:00')
@@ -164,16 +165,18 @@ def test_ineligible_coupon_not_advertised(notices,kind):
     if kind=='total_limit':changes['usage_limit_total']=1
     if kind=='scope':
         other=s.db.create_plan(name='Other',slug='notice-other',duration_days=1,price_vnd=30000,activation_provider='manual_locket_pro')
-        s.db.get_conn().execute("UPDATE plans SET activation_provider='manual_locket' WHERE id=?",(other,))
         changes['plan_ids']=[other]
-    if kind=='zero_discount':s.db.get_conn().execute('UPDATE plans SET price_vnd=5000 WHERE id=?',(pid,))
     if kind=='out_of_stock':s.db.get_conn().execute("UPDATE plans SET inventory_status='out_of_stock' WHERE id=?",(pid,))
-    c=coupon(s,**changes)
+    if public:changes.setdefault('plan_ids',[pid])
+    c=coupon(s,show_on_catalog=public,**changes)
+    if kind=='scope':s.db.get_conn().execute("UPDATE plans SET activation_provider='manual_locket' WHERE id=?",(other,))
+    if kind=='zero_discount':s.db.get_conn().execute('UPDATE plans SET price_vnd=5000 WHERE id=?',(pid,))
     if kind=='total_limit':
         s.db.get_conn().execute("INSERT INTO coupon_redemptions(coupon_id,user_id,status,original_price_vnd,discount_vnd,final_price_vnd,created_at) VALUES(?,?,'redeemed',30000,3000,27000,?)",(c['id'],s.other_id,now.timestamp()))
-    cfg=config(s);cfg['ordinary']['coupon_id']=c['id']
+    cfg=config(s);cfg['ordinary']['coupon_id']=None if public else c['id']
     result=s.notices.resolve_notice(cfg,s.user,now=now)
     assert result['notice']['coupon'] is None
+    assert result['notice']['coupons']==[]
     assert result['server_now']==now.isoformat()
 
 
@@ -345,16 +348,18 @@ def test_mixed_pro_and_key_coupon_preserves_plan_ids_and_private_legacy_scope(no
     assert 'eligible_products' not in s.settings.public_view()['login_notice']
 
 
+@pytest.mark.parametrize('public',[False,True])
 @pytest.mark.parametrize('kind',['expired','future','stock','unavailable','disabled','price','minimum',
     'zero_discount','total_redeemed','total_reserved','own_redeemed','own_reserved','maintenance',
     'worker','provider_paused','credentials','encryption','service_disabled'])
-def test_product_coupon_notice_obeys_live_sale_and_shared_coupon_limits(notices,monkeypatch,kind):
+def test_product_coupon_notice_obeys_live_sale_and_shared_coupon_limits(notices,monkeypatch,kind,public):
     s=notices;key_products(s);now=at('2026-04-15T12:00:00+07:00')
     changes={'usage_limit_total':None if kind.startswith('own_') else 1,'usage_limit_per_user':1}
     if kind=='expired':changes['ends_at']=now.timestamp()-1
     if kind=='future':changes['starts_at']=now.timestamp()+1
     if kind=='minimum':changes['min_order_vnd']=50000
-    c,cfg=key_notice(s,['gold-key'],**changes)
+    c,cfg=key_notice(s,['gold-key'],show_on_catalog=public,**changes)
+    if public:cfg['ordinary']['coupon_id']=None
     conn=s.db.get_conn()
     updates={'stock':('provider_stock',0),'unavailable':('provider_available',0),
         'disabled':('is_enabled',0),'price':('retail_price_vnd',0),'zero_discount':('retail_price_vnd',5000)}
@@ -373,7 +378,8 @@ def test_product_coupon_notice_obeys_live_sale_and_shared_coupon_limits(notices,
     if kind=='encryption':monkeypatch.setenv('NETFLIX_KEY_ENCRYPTION_KEY','')
     if kind=='provider_paused':conn.execute('UPDATE netflix_provider_state SET paused=1 WHERE id=1')
     before=state(s)
-    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice']['coupon'] is None
+    notice=s.notices.resolve_notice(cfg,s.user,now=now)['notice']
+    assert notice['coupon'] is None and notice['coupons']==[]
     cfg['ordinary']['coupon_required']=True
     assert s.notices.resolve_notice(cfg,s.user,now=now)['notice'] is None
     assert state(s)==before
@@ -459,4 +465,77 @@ def test_plan_coupon_validation_preserves_existing_flat_contract_without_sweepin
     assert response.status_code==200,response.get_json()
     assert response.get_json()['valid'] and response.get_json()['final_vnd']==27000
     assert response.headers['Cache-Control']=='no-store'
+    assert state(s)==before
+
+
+def public_coupon(shop, code, **changes):
+    return shop.db.create_coupon(code=code,name=code,discount_type='percent',
+        discount_value=10,show_on_catalog=True,**changes)
+
+
+def test_christmas_automatically_includes_public_pro_gold_and_netflix_read_only(notices):
+    import sqlite3
+    s=notices;key_products(s);pid=pro(s);now=at('2026-12-20T12:00:00+07:00')
+    first=public_coupon(s,'PUBLICPRO',plan_ids=[pid],ends_at=now.timestamp()+600)
+    second=public_coupon(s,'PUBLICGOLD',product_codes=['gold-key'],ends_at=now.timestamp()+300)
+    third=public_coupon(s,'PUBLICNETFLIX',product_codes=['1m'])
+    coupon(s,plan_ids=[pid])  # Private codes stay private without explicit attachment.
+    cfg=config(s);cfg['events']['christmas']['coupon_required']=True
+    before=state(s);conn=s.db.get_conn()
+    conn.set_authorizer(lambda action,*args: sqlite3.SQLITE_DENY if action in (
+        sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE) else sqlite3.SQLITE_OK)
+    try:
+        result=s.notices.resolve_notice(cfg,s.user,now=now)
+    finally:
+        conn.set_authorizer(None)
+    notice=result['notice']
+    assert notice['theme']=='christmas'
+    assert [c['id'] for c in notice['coupons']]==[third['id'],second['id'],first['id']]
+    assert notice['coupon']==notice['coupons'][0]
+    assert notice['coupons'][2]['eligible_plan_ids']==[pid]
+    assert notice['coupons'][1]['eligible_products'][0]['plan_code']=='gold-key'
+    assert notice['coupons'][0]['eligible_products'][0]['plan_code']=='1m'
+    assert notice['valid_until']==datetime.fromtimestamp(second['ends_at'],s.notices.seasonal.VN).isoformat()
+    assert state(s)==before
+
+
+@pytest.mark.parametrize('private_pin',[False,True])
+def test_pinned_coupon_priority_dedup_and_public_coupons_ignore_pin_year(notices,private_pin):
+    s=notices;pid=pro(s);cfg=config(s)
+    pinned=(coupon(s,plan_ids=[pid]) if private_pin else public_coupon(s,'PINNED',plan_ids=[pid]))
+    newest=public_coupon(s,'NEWEST',plan_ids=[pid])
+    cfg['events']['christmas'].update(coupon_id=pinned['id'],coupon_year=2026)
+    notice=s.notices.resolve_notice(cfg,s.user,now=at('2026-12-20T12:00:00+07:00'))['notice']
+    assert [c['id'] for c in notice['coupons']]==[pinned['id'],newest['id']]
+    assert notice['coupon']==notice['coupons'][0]
+    next_year=s.notices.resolve_notice(cfg,s.user,now=at('2027-12-20T12:00:00+07:00'))['notice']
+    assert [c['id'] for c in next_year['coupons']]==([newest['id']] if private_pin else [newest['id'],pinned['id']])
+
+
+def test_automatic_coupons_obey_master_admin_preview_and_manual_boundaries(notices):
+    s=notices;pid=pro(s);now=at('2026-12-20T12:00:00+07:00');cfg=config(s)
+    c=public_coupon(s,'PUBLIC',plan_ids=[pid],ends_at=now.timestamp()+7200)
+    cfg['enabled']=False
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice'] is None
+    cfg['enabled']=True
+    assert s.notices.resolve_notice(cfg,{**s.user,'role':'admin'},now=now)['notice'] is None
+    cfg['events']['christmas'].update(coupon_id=c['id'],coupon_year=2026)
+    hidden=s.notices.resolve_notice(cfg,s.user,now=now,preview_scene='christmas',coupon_scenario='unavailable')['notice']
+    assert hidden['coupon'] is None and hidden['coupons']==[]
+    cfg['manual'].update(enabled=True,start_at='2026-12-20T13:00:00+07:00',end_at='2026-12-20T13:30:00+07:00')
+    notice=s.notices.resolve_notice(cfg,s.user,now=now)['notice']
+    assert notice['valid_until']==cfg['manual']['start_at']
+    notice=s.notices.resolve_notice(cfg,s.user,now=at('2026-12-20T13:00:00+07:00'))['notice']
+    assert notice['id']=='manual' and notice['valid_until']==cfg['manual']['end_at']
+
+
+def test_automatic_coupon_respects_season_transition_and_expired_reservation_read_only(notices):
+    s=notices;pid=pro(s);cfg=config(s);now=at('2026-12-25T23:59:00+07:00')
+    c=public_coupon(s,'PUBLIC',plan_ids=[pid],usage_limit_total=1,ends_at=now.timestamp()+86400*60)
+    s.db.get_conn().execute("INSERT INTO coupon_redemptions(coupon_id,user_id,status,original_price_vnd,discount_vnd,final_price_vnd,created_at,expires_at) VALUES(?,?,'reserved',30000,3000,27000,?,?)",
+        (c['id'],s.other_id,now.timestamp()-100,now.timestamp()-1))
+    before=state(s)
+    notice=s.notices.resolve_notice(cfg,s.user,now=now)['notice']
+    assert notice['coupon']['id']==c['id']
+    assert at(notice['valid_until'])<datetime.fromtimestamp(c['ends_at'],s.notices.seasonal.VN)
     assert state(s)==before

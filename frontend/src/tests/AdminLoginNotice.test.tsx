@@ -19,6 +19,15 @@ beforeEach(()=>{
   vi.mocked(fetchAdminCouponDetail).mockResolvedValue({success:true,coupon} as any);
 });
 afterEach(cleanup);
+it('previews automatically discovered daily codes without a manually attached coupon',async()=>{
+  const base={name:'Ưu đãi công khai',discount_type:'percent' as const,discount_value:20,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91]};
+  vi.mocked(api.previewAdminLoginNotice).mockResolvedValue({success:true,notice:{id:'preview',revision:1,theme:null,...template,coupon:null,coupons:[{...base,id:31,code:'TODAY20'},{...base,id:32,code:'TODAY30'}],valid_until:null}} as any);
+  render(<AdminLoginNotice/>);fireEvent.click(await screen.findByRole('button',{name:'Xem thử lời chào'}));
+  await screen.findByText('Hôm nay có mã giảm giá');
+  expect(screen.getByText('TODAY20')).toBeInTheDocument();expect(screen.getByText('TODAY30')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Dùng mã TODAY20'})).toBeDisabled();
+  expect(api.updateAdminLoginNotice).not.toHaveBeenCalled();
+});
 
 it('loads without enabling or saving and keeps the agreed login frequency visible',async()=>{
   render(<AdminLoginNotice/>);

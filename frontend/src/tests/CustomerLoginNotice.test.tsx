@@ -15,6 +15,26 @@ vi.mock('../features/loginNotice/api',()=>({fetchLoginNotice:vi.fn()}));
 const notice={id:'christmas:2026',revision:1,theme:'christmas' as const,title:'Chào bạn',message:'Giáng sinh vui vẻ',icon:'gift',
   button_text:'Khám phá dịch vụ',button_url:'/dashboard?tab=wizard',valid_until:null,coupon:null};
 function Destination(){const location=useLocation();return <output data-testid="destination">{location.pathname}{location.search}</output>;}
+it('shows today public codes without a manually attached coupon and acts on the chosen code',async()=>{
+  const base={name:'Ưu đãi hôm nay',discount_type:'percent' as const,discount_value:20,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[]};
+  const coupons=[{...base,id:19,code:'GOLD20',eligible_products:[{plan_code:'gold-1m',product_type:'locket' as const,name:'Gold'}]},
+    {...base,id:20,code:'NEXT20',eligible_products:[{plan_code:'1m',product_type:'netflix' as const,name:'Netflix'}]}];
+  vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice:{...notice,coupon:null,coupons}});
+  render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider><CustomerLoginNotice enabled trialPromotion={trialPromotion}/><Destination/></OverlayProvider></ToastProvider></MemoryRouter>);
+  await screen.findByText('Hôm nay có mã giảm giá');
+  expect(screen.getByText('GOLD20')).toBeInTheDocument();expect(screen.getByText('NEXT20')).toBeInTheDocument();
+  expect(screen.getByText('Hôm nay còn 2/2 suất dùng thử Pro miễn phí')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Dùng mã NEXT20'}));
+  await waitFor(()=>expect(readPendingOffer(7)?.code).toBe('NEXT20'));
+  expect(screen.getByTestId('destination')).toHaveTextContent('/dashboard?tab=netflix');
+});
+it('refuses a chosen daily code removed during revalidation even if another daily code remains',async()=>{
+  const first={id:19,code:'FIRST20',name:'Ưu đãi',discount_type:'percent' as const,discount_value:20,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91]};
+  const second={...first,id:20,code:'SECOND20'};
+  vi.mocked(fetchLoginNotice).mockResolvedValueOnce({success:true,notice:{...notice,coupon:first,coupons:[first,second]}}).mockResolvedValue({success:true,notice:{...notice,coupon:first,coupons:[first]}});
+  show();fireEvent.click(await screen.findByRole('button',{name:'Dùng mã SECOND20'}));
+  await screen.findByRole('alert');expect(readPendingOffer(7)).toBeNull();
+});
 it.each(['locket','netflix'] as const)('opens the correct catalog for a product-only %s login offer without buying',async kind=>{
   const coupon={id:9,code:'GOLD20',name:'Ưu đãi key',discount_type:'percent' as const,discount_value:20,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[],eligible_products:[{plan_code:'key-1m',product_type:kind,name:'Gói tháng'}]};
   vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice:{...notice,coupon}});
