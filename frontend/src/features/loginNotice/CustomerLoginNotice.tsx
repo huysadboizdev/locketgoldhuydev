@@ -9,7 +9,7 @@ import {useOverlay} from '../../context/OverlayContext';
 import {usePurchaseGuide} from '../purchaseGuide/PurchaseGuideProvider';
 import {fetchLoginNotice} from './api';
 import {claimNotice,noticeSeen} from './session';
-import {savePendingOffer} from './offer';
+import {savePendingOffer,offerDestinations,type OfferKind} from './offer';
 import type {LoginNotice} from './types';
 import {ProTrialOffer,PRO_TRIAL_DESTINATION} from '../proTrial/ProTrialOffer';
 import type {ProTrialStatus} from '../proTrial/useProTrial';
@@ -85,7 +85,7 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
     try {await navigator.clipboard.writeText(notice.coupon.code);if(ticket===generation.current) {setCopied(true);setError('');}}
     catch{if(ticket===generation.current) setError('Chưa sao chép được. Bạn có thể chọn mã bên trên để sao chép thủ công.');}
   };
-  const act=async()=>{
+  const act=async(kind?:OfferKind)=>{
     if(!notice || acting) return;
     if(notice.coupon && userId) {
       setActing(true);setError('');const ticket=generation.current;
@@ -95,7 +95,9 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
           if(fresh.success && fresh.notice?.id===notice.id) setNotice(fresh.notice);
           setError('Ưu đãi đã thay đổi hoặc không còn áp dụng. Hãy kiểm tra lại mã trước khi thanh toán.');return;
         }
-        savePendingOffer(userId,fresh.notice.coupon!);close();navigate('/dashboard?tab=wizard');
+        const destination=offerDestinations(fresh.notice.coupon).find(item=>!kind||item.kind===kind);
+        if(!destination) {setError('Ưu đãi không còn áp dụng cho nhóm gói này.');return;}
+        savePendingOffer(userId,fresh.notice.coupon,destination.kind);close();navigate(destination.url);
       }catch{if(ticket===generation.current) setError('Chưa kiểm tra được ưu đãi. Vui lòng thử lại.');}
       finally{if(ticket===generation.current) setActing(false);}
       return;
@@ -107,6 +109,7 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
   };
   if(!eligible || !notice || !visible || blocked) return null;
   const coupon=notice.coupon;
+  const destinations=coupon?offerDestinations(coupon):[];
   return <ModalPortal isOpen onClose={close} layerKind="announcement" ariaLabel="Lời chào sau đăng nhập" ariaLabelledBy="login-notice-title"
     className="login-notice-dialog max-w-lg" backdropClassName="bg-black/45 backdrop-blur-sm">
     <div className="login-notice" data-notice-season={notice.theme||'ordinary'}>
@@ -118,12 +121,12 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
       <ProTrialOffer status={trialPromotion} onOpen={()=>{close();navigate(PRO_TRIAL_DESTINATION);}}/>
       {coupon&&<section className="login-notice-coupon" aria-label="Ưu đãi dành cho bạn"><div className="login-notice-offer-title"><Ticket size={18}/><strong>{coupon.discount_type==='percent'?`Giảm ${coupon.discount_value}%`:`Giảm ${money(coupon.discount_value)}`}</strong></div>
         <div className="login-notice-code-row"><code>{coupon.code}</code><button type="button" onClick={()=>void copy()} aria-label="Sao chép mã giảm giá">{copied?<Check size={17}/>:<Copy size={17}/>}<span>{copied?'Đã chép':'Sao chép'}</span></button></div>
-        <p>{coupon.name}</p><p>Áp dụng gói dịch vụ Pro phù hợp · Đơn từ {money(coupon.min_order_vnd)}{coupon.max_discount_vnd?` · Giảm tối đa ${money(coupon.max_discount_vnd)}`:''}.</p>
+        <p>{coupon.name}</p><p>Áp dụng {destinations.map(item=>item.label).join(', ')} phù hợp · Đơn từ {money(coupon.min_order_vnd)}{coupon.max_discount_vnd?` · Giảm tối đa ${money(coupon.max_discount_vnd)}`:''}.</p>
         {coupon.ends_at&&<p>Hết hạn: {new Date(coupon.ends_at*1000).toLocaleString('vi-VN')}</p>}
-        <p className="login-notice-small">Mức giảm được làm tròn theo quy định của gói. Giá và điều kiện được kiểm tra lại trước thanh toán; không áp dụng cửa hàng key hoặc nạp ví.</p>
+        <p className="login-notice-small">Giá và điều kiện được kiểm tra lại trước thanh toán. Chỉ áp dụng cho gói được chọn; không áp dụng nạp ví hoặc quà giới thiệu.</p>
       </section>}
       {error&&<p role="alert" className="login-notice-error">{error}</p>}</div>
-      <footer className="login-notice-footer">{(coupon||notice.button_text&&notice.button_url)&&<button type="button" disabled={acting} onClick={()=>void act()} className="login-notice-primary">{acting?<Loader2 size={18} className="animate-spin"/>:<ArrowRight size={18}/>}<span>{coupon?'Dùng ưu đãi':notice.button_text}</span></button>}
+      <footer className="login-notice-footer">{coupon?destinations.map(destination=><button key={destination.kind} type="button" disabled={acting} onClick={()=>void act(destination.kind)} className="login-notice-primary">{acting?<Loader2 size={18} className="animate-spin"/>:<ArrowRight size={18}/>}<span>{destinations.length>1?`Dùng ưu đãi ${destination.label}`:'Dùng ưu đãi'}</span></button>):notice.button_text&&notice.button_url&&<button type="button" onClick={()=>void act()} className="login-notice-primary"><ArrowRight size={18}/><span>{notice.button_text}</span></button>}
         <button type="button" className="login-notice-secondary" onClick={close}>Mình tự khám phá</button></footer>
     </div>
   </ModalPortal>;

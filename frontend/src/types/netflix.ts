@@ -23,6 +23,10 @@ export interface NetflixProduct {
 }
 
 export interface NetflixOrder {
+  original_price_vnd_snapshot?: number | null;
+  discount_vnd_snapshot?: number;
+  coupon_id?: number | null;
+  coupon_code_snapshot?: string | null;
   funding_source?: 'purchase' | 'referral';
   referral_redemption_id?: number | null;
   id: number;

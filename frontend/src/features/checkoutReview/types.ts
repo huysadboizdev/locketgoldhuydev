@@ -12,6 +12,7 @@ export type PurchaseDraft = {
   source: 'keyshop';
   method: 'coin' | 'qr';
   plan: string;
+  coupon_code?: string;
 };
 
 export interface PurchaseReview {

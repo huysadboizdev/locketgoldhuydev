@@ -291,3 +291,172 @@ def test_preview_saved_deleted_coupon_is_read_only_without_offer(notices):
     assert response.status_code==200,response.get_json()
     assert response.get_json()['notice']['coupon'] is None
     assert state(s)==before
+
+
+def key_products(shop):
+    shop.storage.sync_catalog(shop.products + [dict(plan='gold-key', product='locket', days=30,
+        name='Gold key', price=12000, stock=5, available=True),
+        dict(plan='pro6in1-key', product='locket', days=30,
+        name='Pro 6in1', price=12000, stock=5, available=True)])
+    for code in ('gold-key', 'pro6in1-key'):
+        shop.storage.set_product(code, display_name=shop.storage.get_product(code)['display_name'], retail_price_vnd=30000, is_enabled=True)
+
+
+def key_notice(shop, codes, **changes):
+    c=coupon(shop, product_codes=codes, **changes)
+    cfg=config(shop);cfg['ordinary']['coupon_id']=c['id']
+    return c,cfg
+
+
+@pytest.mark.parametrize('codes', [['gold-key'], ['pro6in1-key'], ['1m'], ['1m','gold-key','pro6in1-key']])
+def test_explicit_private_product_coupon_notices_are_read_only(notices,codes):
+    import sqlite3
+    s=notices;key_products(s)
+    c,cfg=key_notice(s,codes)
+    before=state(s)
+    conn=s.db.get_conn()
+    def read_only(action,*args):
+        return sqlite3.SQLITE_DENY if action in (sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE) else sqlite3.SQLITE_OK
+    conn.set_authorizer(read_only)
+    try:
+        offer=s.notices.resolve_notice(cfg,s.user,now=at('2026-04-15T12:00:00+07:00'))['notice']['coupon']
+    finally:
+        conn.set_authorizer(None)
+    assert offer is not None
+    assert offer['eligible_plan_ids']==[]
+    assert sorted(offer['eligible_products'],key=lambda p:p['plan_code'])==[
+        {'plan_code':code,'product_type':'netflix' if code=='1m' else 'locket',
+         'name':s.storage.get_product(code)['display_name']} for code in sorted(codes)]
+    assert state(s)==before
+    assert s.settings.get_login_notice()['enabled'] is False
+    assert s.db.get_coupon_by_id(c['id'])['show_on_catalog']==0
+
+
+def test_mixed_pro_and_key_coupon_preserves_plan_ids_and_private_legacy_scope(notices):
+    s=notices;key_products(s);pid=pro(s)
+    c,cfg=key_notice(s,['gold-key','1m'],plan_ids=[pid])
+    result=s.notices.resolve_notice(cfg,s.user,now=at('2026-04-15T12:00:00+07:00'))
+    assert result['notice']['coupon']['eligible_plan_ids']==[pid]
+    assert {p['plan_code'] for p in result['notice']['coupon']['eligible_products']}=={'gold-key','1m'}
+    s.db.get_conn().execute('DELETE FROM coupon_product_rules WHERE coupon_id=?',(c['id'],))
+    s.db.get_conn().execute('DELETE FROM coupon_plan_rules WHERE coupon_id=?',(c['id'],))
+    offer=s.notices.resolve_notice(cfg,s.user,now=at('2026-04-15T12:00:00+07:00'))['notice']['coupon']
+    assert offer['eligible_plan_ids']==[pid] and offer['eligible_products']==[]
+    assert 'eligible_products' not in s.settings.public_view()['login_notice']
+
+
+@pytest.mark.parametrize('kind',['expired','future','stock','unavailable','disabled','price','minimum',
+    'zero_discount','total_redeemed','total_reserved','own_redeemed','own_reserved','maintenance',
+    'worker','provider_paused','credentials','encryption','service_disabled'])
+def test_product_coupon_notice_obeys_live_sale_and_shared_coupon_limits(notices,monkeypatch,kind):
+    s=notices;key_products(s);now=at('2026-04-15T12:00:00+07:00')
+    changes={'usage_limit_total':None if kind.startswith('own_') else 1,'usage_limit_per_user':1}
+    if kind=='expired':changes['ends_at']=now.timestamp()-1
+    if kind=='future':changes['starts_at']=now.timestamp()+1
+    if kind=='minimum':changes['min_order_vnd']=50000
+    c,cfg=key_notice(s,['gold-key'],**changes)
+    conn=s.db.get_conn()
+    updates={'stock':('provider_stock',0),'unavailable':('provider_available',0),
+        'disabled':('is_enabled',0),'price':('retail_price_vnd',0),'zero_discount':('retail_price_vnd',5000)}
+    if kind in updates:
+        field,value=updates[kind]
+        if kind=='price':conn.execute("UPDATE netflix_products SET is_enabled=0 WHERE plan_code='gold-key'")
+        conn.execute('UPDATE netflix_products SET '+field+'=? WHERE plan_code=?',(value,'gold-key'))
+    if kind.startswith(('total_','own_')):
+        status=kind.split('_')[1]
+        conn.execute('INSERT INTO coupon_redemptions(coupon_id,user_id,status,original_price_vnd,discount_vnd,final_price_vnd,created_at,expires_at) VALUES(?,?,?,30000,3000,27000,?,?)',
+            (c['id'],s.user_id if kind.startswith('own_') else s.other_id,status,now.timestamp(),now.timestamp()+100))
+    if kind=='maintenance':s.settings.set_maintenance({'enabled':True,'allow_admin':True})
+    if kind=='worker':monkeypatch.setenv('NETFLIX_WORKER_ENABLED','0')
+    if kind=='service_disabled':monkeypatch.setenv('NETFLIX_ENABLED','0')
+    if kind=='credentials':monkeypatch.setenv('LUNAKEY_NETFLIX_API_KEY','')
+    if kind=='encryption':monkeypatch.setenv('NETFLIX_KEY_ENCRYPTION_KEY','')
+    if kind=='provider_paused':conn.execute('UPDATE netflix_provider_state SET paused=1 WHERE id=1')
+    before=state(s)
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice']['coupon'] is None
+    cfg['ordinary']['coupon_required']=True
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice'] is None
+    assert state(s)==before
+
+
+def test_expired_key_reservation_and_admin_maintenance_preview(notices):
+    s=notices;key_products(s);c,cfg=key_notice(s,['1m'],usage_limit_total=1)
+    now=at('2026-04-15T12:00:00+07:00')
+    s.db.get_conn().execute("INSERT INTO coupon_redemptions(coupon_id,user_id,status,original_price_vnd,discount_vnd,final_price_vnd,created_at,expires_at) VALUES(?,?,'reserved',30000,3000,27000,?,?)",
+        (c['id'],s.other_id,now.timestamp()-100,now.timestamp()-1))
+    before=state(s)
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice']['coupon']
+    assert state(s)==before
+    s.settings.set_maintenance({'enabled':True,'allow_admin':True})
+    admin={**s.user,'id':s.admin_id,'role':'admin'}
+    assert s.notices.resolve_notice(cfg,admin,now=now,preview_scene='ordinary')['notice']['coupon']
+    s.settings.set_maintenance({'enabled':True,'allow_admin':False})
+    assert s.notices.resolve_notice(cfg,admin,now=now,preview_scene='ordinary')['notice']['coupon'] is None
+
+
+def test_pro_coupon_notice_obeys_maintenance_and_existing_fulfillment_filters(notices):
+    s=notices;pid=pro(s);c=coupon(s,plan_ids=[pid]);cfg=config(s)
+    cfg['ordinary']['coupon_id']=c['id'];now=at('2026-04-15T12:00:00+07:00')
+    s.settings.set_maintenance({'enabled':True,'allow_admin':True})
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice']['coupon'] is None
+    s.settings.set_maintenance({'enabled':False})
+    s.db.get_conn().execute("UPDATE plans SET supported_platforms='android',android_fulfillment_mode='api' WHERE id=?",(pid,))
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice']['coupon'] is None
+
+
+def test_private_key_coupon_validation_flat_quote_auth_and_no_writes(notices):
+    import sqlite3
+    s=notices;key_products(s);c,_=key_notice(s,['gold-key'])
+    body={'code':c['code'].lower(),'product_code':'gold-key'}
+    assert s.client.post('/api/coupons/validate',json=body).status_code==401
+    before=state(s);conn=s.db.get_conn()
+    conn.set_authorizer(lambda action,*args: sqlite3.SQLITE_DENY if action in (
+        sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE) else sqlite3.SQLITE_OK)
+    try:
+        response=s.client.post('/api/coupons/validate',headers=s.headers,json=body)
+    finally:
+        conn.set_authorizer(None)
+    assert response.status_code==200,response.get_json()
+    result=response.get_json()
+    assert response.headers['Cache-Control']=='no-store'
+    assert result['valid'] and result['success'] and result['coupon_id']==c['id']
+    assert result['show_on_catalog'] is False
+    assert result['ends_at'] is None and result['code']==c['code']
+    assert result['original_vnd']==30000 and result['discount_vnd']==3000 and result['final_vnd']==27000
+    assert result['original_coin']==30 and result['discount_coin']==3 and result['final_coin']==27
+    assert result['quote']=={k:result[k] for k in ('original_vnd','discount_vnd','final_vnd','original_coin','discount_coin','final_coin')}
+    assert state(s)==before
+
+
+@pytest.mark.parametrize('target',[{'product_code':'1m'},{'product_code':'missing'},
+    {'product_code':None},{'product_code':True},{'product_code':[]},{'product_code':''},
+    {'product_code':'gold-key','plan_id':1},{'product_code':'gold-key','plan_id':None}])
+def test_key_coupon_validation_rejects_invalid_or_unscoped_targets(notices,target):
+    s=notices;key_products(s);c,_=key_notice(s,['gold-key']);before=state(s)
+    response=s.client.post('/api/coupons/validate',headers=s.headers,json={'code':c['code'],**target})
+    assert response.status_code==400 and response.get_json()['valid'] is False
+    assert response.headers['Cache-Control']=='no-store'
+    assert state(s)==before
+
+
+def test_key_coupon_validation_obeys_maintenance_and_provider_readiness(notices,monkeypatch):
+    s=notices;key_products(s);c,_=key_notice(s,['gold-key']);body={'code':c['code'],'product_code':'gold-key'}
+    monkeypatch.setenv('NETFLIX_WORKER_ENABLED','0')
+    response=s.client.post('/api/coupons/validate',headers=s.headers,json=body)
+    assert response.status_code==503 and response.get_json()['valid'] is False
+    monkeypatch.setenv('NETFLIX_WORKER_ENABLED','1')
+    s.settings.set_maintenance({'enabled':True,'allow_admin':True})
+    response=s.client.post('/api/coupons/validate',headers=s.headers,json=body)
+    assert response.status_code==503 and response.get_json()['error']=='maintenance'
+
+
+def test_plan_coupon_validation_preserves_existing_flat_contract_without_sweeping(notices):
+    s=notices;pid=pro(s);c=coupon(s,plan_ids=[pid],usage_limit_total=1)
+    s.db.get_conn().execute("INSERT INTO coupon_redemptions(coupon_id,user_id,status,original_price_vnd,discount_vnd,final_price_vnd,created_at,expires_at) VALUES(?,?,'reserved',30000,3000,27000,?,?)",
+        (c['id'],s.other_id,time.time()-100,time.time()-1))
+    before=state(s)
+    response=s.client.post('/api/coupons/validate',headers=s.headers,json={'code':c['code'],'plan_id':pid})
+    assert response.status_code==200,response.get_json()
+    assert response.get_json()['valid'] and response.get_json()['final_vnd']==27000
+    assert response.headers['Cache-Control']=='no-store'
+    assert state(s)==before

@@ -84,7 +84,8 @@ def order_for_customer(order, *, include_key=False):
         "id", "order_code", "plan_code", "plan_name_snapshot", "months_snapshot", "unit_price_vnd",
         "amount_vnd", "coin_amount", "payment_method", "payment_order_id", "status", "provider_trans_id",
         "error_code", "error_message", "created_at", "updated_at", "completed_at",
-        "product_type", "duration_days_snapshot", "funding_source", "referral_redemption_id")}
+        "product_type", "duration_days_snapshot", "funding_source", "referral_redemption_id",
+        "original_price_vnd_snapshot", "discount_vnd_snapshot", "coupon_id", "coupon_code_snapshot")}
     result["product_type"] = order.get("product_type") or "netflix"
     result["activation_url"] = "https://dichvuchat.com/?tab=" + result["product_type"]
     if order.get("payment_method") == "qr" and order.get("payment_order_id"):

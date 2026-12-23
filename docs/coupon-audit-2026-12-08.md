@@ -2,7 +2,14 @@
 
 ## Phạm vi hiện tại
 
-Mã áp dụng cho luồng mua gói dịch vụ (bảng plans, hiện bán Pro 4 in 1), bằng Coin hoặc VietQR. Cửa hàng key Netflix và Locket Gold sử dụng luồng riêng, chưa có hỗ trợ coupon ở giao diện, review hoặc tạo đơn. Nạp ví không áp dụng coupon. Admin đã có chú thích phạm vi trong form.
+Mã áp dụng cho luồng mua gói dịch vụ (bảng plans, hiện bán Pro 6 in 1), bằng Coin hoặc VietQR. Cửa hàng key Netflix và Locket Gold sử dụng luồng riêng, chưa có hỗ trợ coupon ở giao diện, review hoặc tạo đơn. Nạp ví không áp dụng coupon. Admin đã có chú thích phạm vi trong form.
+
+## Rà soát bổ sung: gia hạn QR và tiền đến mã cũ
+
+- Đã sửa cả API và hàm gia hạn trong database: luôn kiểm tra lại giới hạn tổng/mỗi khách trong transaction, kể cả lượt đã hết hạn nhưng trạng thái còn `reserved`. Không cho tạo lại QR vượt hạn mức sau khi khách khác đã dùng lượt đó.
+- Nếu tiền đến QR tổ tiên sau một hoặc nhiều lần tạo lại mã, giữ biên nhận ở `review_needed` để đối soát; không đánh dấu đã thanh toán mà bỏ sót đơn, không giao trùng và không đổi lượt coupon của QR mới. Áp dụng cả gói Pro thường, tiếp tục bảo vệ dùng thử và giữ luồng cửa hàng key riêng.
+- 12 ca hồi quy mới đã thất bại trước sửa và đạt sau sửa, gồm hai đường gia hạn, khách cạnh tranh qua Coin/QR, hai loại giới hạn và QR thay thế chưa/đã thanh toán.
+- Xác minh sau sửa: 271 kiểm thử backend trong 11 module chạy riêng và 64 kiểm thử giao diện liên quan đều đạt. Chỉ dùng database tạm cho kiểm thử; đọc cấu hình local không tạo đơn hoặc thanh toán thật.
 
 ## Lỗi đã tái hiện và sửa
 

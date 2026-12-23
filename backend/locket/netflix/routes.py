@@ -38,7 +38,7 @@ def checkout(method):
         status, payload = storage.checkout(
             g.current_user["id"], plan, method, idem,
             before_create=lambda: service.creation_block(g.current_user),
-            review_token=body.get("review_token"),
+            review_token=body.get("review_token"), coupon_code=body.get("coupon_code"),
         )
         if status in ("maintenance", "service_disabled"):
             return fail(status.upper(), 503, payload)

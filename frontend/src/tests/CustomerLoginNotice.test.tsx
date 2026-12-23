@@ -1,6 +1,6 @@
 import React from 'react';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter,useLocation} from 'react-router-dom';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {OverlayProvider} from '../context/OverlayContext';
 import {ToastProvider} from '../context/ToastContext';
@@ -14,6 +14,24 @@ vi.mock('../hooks/useAuth',()=>({useAuth:()=>auth}));
 vi.mock('../features/loginNotice/api',()=>({fetchLoginNotice:vi.fn()}));
 const notice={id:'christmas:2026',revision:1,theme:'christmas' as const,title:'Chào bạn',message:'Giáng sinh vui vẻ',icon:'gift',
   button_text:'Khám phá dịch vụ',button_url:'/dashboard?tab=wizard',valid_until:null,coupon:null};
+function Destination(){const location=useLocation();return <output data-testid="destination">{location.pathname}{location.search}</output>;}
+it.each(['locket','netflix'] as const)('opens the correct catalog for a product-only %s login offer without buying',async kind=>{
+  const coupon={id:9,code:'GOLD20',name:'Ưu đãi key',discount_type:'percent' as const,discount_value:20,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[],eligible_products:[{plan_code:'key-1m',product_type:kind,name:'Gói tháng'}]};
+  vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice:{...notice,coupon}});
+  render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider><CustomerLoginNotice enabled/><Destination/></OverlayProvider></ToastProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button',{name:'Dùng ưu đãi'}));
+  await waitFor(()=>expect(screen.getByTestId('destination')).toHaveTextContent(`/dashboard?tab=${kind}`));
+  expect(readPendingOffer(7)?.products?.[0].product_type).toBe(kind);
+});
+it('requires an explicit group for mixed offers and refuses a group removed during revalidation',async()=>{
+  const coupon={id:9,code:'ALL20',name:'Ưu đãi',discount_type:'percent' as const,discount_value:20,max_discount_vnd:null,min_order_vnd:1000,ends_at:null,eligible_plan_ids:[91],eligible_products:[{plan_code:'gold-1m',product_type:'locket' as const,name:'Gold'},{plan_code:'1m',product_type:'netflix' as const,name:'Netflix'}]};
+  vi.mocked(fetchLoginNotice).mockResolvedValueOnce({success:true,notice:{...notice,coupon}}).mockResolvedValue({success:true,notice:{...notice,coupon:{...coupon,eligible_products:[coupon.eligible_products[0]]}}});
+  render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider><CustomerLoginNotice enabled/><Destination/></OverlayProvider></ToastProvider></MemoryRouter>);
+  await screen.findByRole('button',{name:'Dùng ưu đãi Pro 6in1'});
+  expect(screen.getByRole('button',{name:'Dùng ưu đãi Locket Gold'})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Dùng ưu đãi Netflix'}));
+  await screen.findByRole('alert');expect(readPendingOffer(7)).toBeNull();expect(screen.getByTestId('destination')).toHaveTextContent('/dashboard');expect(screen.getByTestId('destination')).not.toHaveTextContent('?tab=');
+});
 const show=(enabled=true,unavailable=false,trial?:typeof trialPromotion)=>render(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider>
   <CustomerLoginNotice enabled={enabled} unavailable={unavailable} trialPromotion={trial}/></OverlayProvider></ToastProvider></MemoryRouter>);
 beforeEach(()=>{localStorage.clear();sessionStorage.clear();auth.loginSessionId=beginNoticeSession(7);vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice});});

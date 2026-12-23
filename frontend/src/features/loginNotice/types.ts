@@ -29,7 +29,9 @@ export interface LoginNoticeCoupon {
   min_order_vnd: number;
   ends_at: number | null;
   eligible_plan_ids: number[];
+  eligible_products?: NoticeProduct[];
 }
+export interface NoticeProduct {plan_code:string; product_type:'locket'|'netflix'; name:string}
 export interface LoginNotice {
   id: string;
   revision: number;

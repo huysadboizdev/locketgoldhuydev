@@ -482,6 +482,8 @@ export async function createAdminCoupon(data: {
   ends_at?: number | string | null;
   is_active?: boolean;
   plan_ids?: number[];
+  product_codes?: string[];
+  show_on_catalog?: boolean;
 }): Promise<{ success: boolean; coupon: AdminCoupon; msg?: string }> {
   return apiClient<{ success: boolean; coupon: AdminCoupon; msg?: string }>('/api/admin/coupons', {
     method: 'POST',
@@ -491,7 +493,7 @@ export async function createAdminCoupon(data: {
 
 export async function updateAdminCoupon(
   couponId: number,
-  data: Partial<AdminCoupon> & { plan_ids?: number[] }
+  data: Partial<AdminCoupon> & { plan_ids?: number[]; product_codes?: string[] }
 ): Promise<{ success: boolean; coupon: AdminCoupon; msg?: string }> {
   return apiClient<{ success: boolean; coupon: AdminCoupon; msg?: string }>(`/api/admin/coupons/${couponId}`, {
     method: 'PUT',

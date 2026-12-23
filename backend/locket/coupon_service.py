@@ -111,6 +111,7 @@ def validate_and_quote_coupon(
     now: Optional[float] = None,
     *,
     read_only: bool = False,
+    product_code: Optional[str] = None,
 ) -> Tuple[bool, Optional[Dict[str, Any]], Optional[Dict[str, int]], Optional[str], Optional[str]]:
     """Validate coupon eligibility and compute quote.
 
@@ -151,22 +152,30 @@ def validate_and_quote_coupon(
     if ends_at is not None and now_ts > ends_at:
         return (False, None, None, "coupon_expired", "Mã giảm giá đã hết hạn sử dụng.")
 
-    # 4. Fetch plan
-    plan_row = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
-    if not plan_row or not plan_row["is_active"]:
-        return (False, None, None, "plan_unavailable", "Gói dịch vụ không tồn tại hoặc đã bị ẩn.")
-
-    plan_price_vnd = int(plan_row["price_vnd"])
-
-    # 5. Check plan rules
-    rule_rows = conn.execute(
-        "SELECT plan_id FROM coupon_plan_rules WHERE coupon_id = ?",
-        (coupon["id"],),
-    ).fetchall()
-    if rule_rows:
-        allowed_plans = {r["plan_id"] for r in rule_rows}
-        if plan_id not in allowed_plans:
-            return (False, None, None, "plan_not_eligible", "Mã giảm giá không áp dụng cho gói dịch vụ này.")
+    # Explicit product targets never inherit legacy all-activation-plan scope.
+    rules = conn.execute("SELECT plan_id FROM coupon_plan_rules WHERE coupon_id=?", (coupon["id"],)).fetchall()
+    products = conn.execute("SELECT plan_code FROM coupon_product_rules WHERE coupon_id=?", (coupon["id"],)).fetchall()
+    if product_code is not None:
+        if product_code not in {r[0] for r in products}:
+            return False, None, None, "plan_not_eligible", "Coupon does not apply to this product."
+        product = conn.execute("SELECT * FROM netflix_products WHERE plan_code=?", (product_code,)).fetchone()
+        if not product or not product["is_enabled"] or not product["provider_available"] or product["provider_stock"] < 1:
+            return False, None, None, "plan_unavailable", "Product unavailable."
+        plan_price_vnd = int(product["retail_price_vnd"])
+    else:
+        plan_row = conn.execute("SELECT * FROM plans WHERE id=?", (plan_id,)).fetchone()
+        if not plan_row or not plan_row["is_active"]:
+            return False, None, None, "plan_unavailable", "Plan unavailable."
+        from .catalog_coupons import excluded_plan, excluded_published_plan
+        if excluded_plan(dict(plan_row)) or (coupon.get("show_on_catalog") and excluded_published_plan(dict(plan_row))):
+            return False, None, None, "plan_not_eligible", "Coupon does not apply to this plan."
+        # Published coupons retain explicit scope even after a target plan is
+        # deleted and its rule cascades away. Only private legacy coupons may
+        # interpret both empty target sets as all activation plans.
+        allowed_plans = {r[0] for r in rules}
+        if ((coupon.get("show_on_catalog") or rules) and plan_id not in allowed_plans) or (products and not rules):
+            return False, None, None, "plan_not_eligible", "Coupon does not apply to this plan."
+        plan_price_vnd = int(plan_row["price_vnd"])
 
     # 6. Check min order VND
     min_order_vnd = int(coupon.get("min_order_vnd") or 0)
@@ -193,7 +202,7 @@ def validate_and_quote_coupon(
             return (False, None, None, "coupon_exhausted", "Mã giảm giá đã hết lượt sử dụng.")
 
     # 8. Check usage_limit_per_user
-    limit_user = coupon.get("usage_limit_per_user")
+    limit_user = 1 if coupon.get("show_on_catalog") else coupon.get("usage_limit_per_user")
     if limit_user is not None and limit_user > 0 and user_id:
         user_used_row = conn.execute(
             """SELECT COUNT(*) as cnt FROM coupon_redemptions
