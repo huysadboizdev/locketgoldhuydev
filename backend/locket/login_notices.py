@@ -164,8 +164,8 @@ def _offer(template,user,now,*,year=None,unavailable=False):
         if valid and quote['discount_vnd']>0:
             eligible.append(plan['id'])
     products=[]
-    # Notice attachment explicitly opts into private coupons too. Only the
-    # coupon's saved product rules may advertise keys; legacy empty scope is Pro.
+    # Explicit attachment may opt into private coupons; automatic discovery
+    # filters public coupons first. Saved product rules are required for keys.
     targets={r[0] for r in conn.execute('SELECT plan_code FROM coupon_product_rules WHERE coupon_id=?',(cid,))}
     if targets and not service.creation_block(user):
         for product in storage.list_products(sellable_only=True):
@@ -186,8 +186,8 @@ def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=Non
     now=current_time() if now is None else now.astimezone(seasonal.VN)
     metadata={'success':True,'server_now':now.isoformat()}
     preview=preview_scene is not None
-    if not preview and (not config['enabled'] or user.get('role')=='admin'):
-        return {**metadata,'notice':None,'reason':'disabled' if not config['enabled'] else 'admin'}
+    if not preview and user.get('role')=='admin':
+        return {**metadata,'notice':None,'reason':'admin'}
     if preview and preview_scene not in (*seasonal.EVENT_IDS,'ordinary','manual'):
         raise ValueError('Chế độ xem thử không hợp lệ.')
     if coupon_scenario not in (None,'eligible','unavailable'):
@@ -203,7 +203,7 @@ def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=Non
         if preview_scene=='manual':candidates=[('manual',manual,None,manual['end_at'],None)]
         elif preview_scene=='ordinary':candidates=[('ordinary',config['ordinary'],None,None,None)]
         else:candidates=[(preview_scene,config['events'][preview_scene],preview_scene,None,config['events'][preview_scene]['coupon_year'] or now.year)]
-    else:
+    elif config['enabled']:
         if manual['enabled'] and (not manual['start_at'] or _date(manual['start_at'],'start_at')<=now) and (not manual['end_at'] or now<_date(manual['end_at'],'end_at')):
             candidates.append(('manual',manual,None,manual['end_at'],None))
         if theme:
@@ -212,25 +212,42 @@ def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=Non
             year=_date(occurrence['anchor_at'],'anchor_at').year if occurrence else now.year
             candidates.append((theme,config['events'][theme],theme,boundary,year))
         candidates.append(('ordinary',config['ordinary'],None,boundary,None))
+    # Do not use db.list_coupons: that admin listing sweeps reservations.
+    # Public offers follow their own live eligibility, independently of the
+    # selected greeting's pinned coupon year. Keep newest first after the pin.
+    public_offers=[]
+    if coupon_scenario!='unavailable':
+        for row in db.get_conn().execute(
+            '''SELECT id FROM coupons WHERE show_on_catalog=1 AND is_active=1
+               AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>?)
+               ORDER BY id DESC''', (now.timestamp(), now.timestamp())).fetchall():
+            offer=_offer({'coupon_id':row['id'],'coupon_year':None},user,now)
+            if offer is not None:
+                public_offers.append(offer)
+    if public_offers and not preview:
+        candidates.append(('coupons', _template('Mã giảm giá dành cho bạn',
+            'Chọn mã để xem gói có thể áp dụng.', icon='gift'), None, None, None))
     for key,template,event,until,year in candidates:
         if not template['enabled'] and not preview:
             continue
         # Preview uses an admin id but still checks live coupon rules; it never fabricates a usable offer.
         offer=_offer(template,user,now,year=year,unavailable=coupon_scenario=='unavailable')
-        if template['coupon_required'] and offer is None:
+        offers=([offer] if offer else [])+[item for item in public_offers if not offer or item['id']!=offer['id']]
+        if template['coupon_required'] and not offers:
             continue
         name=str(user.get('display_name') or user.get('username') or 'bạn')[:80]
         name=''.join(c for c in name if ord(c)>=32)
         render=lambda text:text.replace('{tên}',name).replace('{name}',name)
         boundaries=[_date(until,'valid_until')] if until else []
-        if offer and offer['ends_at'] is not None:
-            try:boundaries.append(datetime.fromtimestamp(offer['ends_at'],seasonal.VN))
-            except (ValueError,OverflowError,OSError):pass
+        for item in offers:
+            if item['ends_at'] is not None:
+                try:boundaries.append(datetime.fromtimestamp(item['ends_at'],seasonal.VN))
+                except (ValueError,OverflowError,OSError):pass
         if not preview and manual['enabled'] and manual['start_at'] and _date(manual['start_at'],'start_at')>now:
             boundaries.append(_date(manual['start_at'],'start_at'))
         boundary=min(boundaries).isoformat() if boundaries else None
         return {**metadata,'notice':{'id':key+(':'+str(year) if year else ''),'revision':config['revision'],
             'theme':event,'title':render(template['title']),'message':render(template['message']),
             'icon':template['icon'],'button_text':template['button_text'],'button_url':template['button_url'],
-            'coupon':offer,'valid_until':boundary},**({'preview':True} if preview else {})}
+            'coupon':offers[0] if offers else None,'coupons':offers,'valid_until':boundary},**({'preview':True} if preview else {})}
     return {**metadata,'notice':None,'reason':'no_eligible_template',**({'preview':True} if preview else {})}

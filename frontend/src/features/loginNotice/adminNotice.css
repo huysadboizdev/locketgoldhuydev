@@ -6,3 +6,10 @@
 .login-notice-admin-preview-label{font-size:.7rem;line-height:1.5;opacity:.75;margin:.75rem 0}
 .login-notice-admin-preview-coupon{margin:1rem 0;padding:1rem;border:1px dashed #b58735;border-radius:1rem;font-size:.8rem;line-height:1.6}
 .login-notice-admin-preview button{display:block;min-height:44px;width:100%;border-radius:.75rem;background:#e5b65d;color:#30261d;padding:.75rem;font-size:.8rem;font-weight:700;margin-top:.75rem;cursor:default}
+.login-notice-admin-preview{--preview-card:#fff8e8;--preview-text:#6b6154;--preview-title:#936012;--preview-code:#fffdf7;--preview-border:#eadabe;--preview-copy:#f8e7c3;--preview-copy-text:#30261d}
+.login-notice-admin-preview[data-preview-dark=true]{--preview-card:#29251e;--preview-text:#ccc6bb;--preview-title:#f0cb83;--preview-code:#1d1d20;--preview-border:#534932;--preview-copy:#4b3a20;--preview-copy-text:#f5d68f}
+.login-notice-admin-preview .login-notice-coupon{background:var(--preview-card);color:var(--preview-text);border-color:var(--preview-border)}
+.login-notice-admin-preview .login-notice-offer-title{color:var(--preview-title)}
+.login-notice-admin-preview .login-notice-code-row{background:var(--preview-code);border-color:var(--preview-border)}
+.login-notice-admin-preview .login-notice-code-row button{background:var(--preview-copy);color:var(--preview-copy-text)}
+.login-notice-admin-preview .login-notice-small{color:var(--preview-text)}

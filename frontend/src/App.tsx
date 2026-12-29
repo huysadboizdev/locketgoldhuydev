@@ -106,7 +106,8 @@ function AppContent() {
     <SeasonalProvider settings={settings?.seasonal} refresh={retry}>
       <OrderActivityNotifications loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline}/>
       <GlobalAnnouncementPopup settings={settings} trialPromotion={trialPromotion}/>
-      {settings?.login_notice?.enabled===true && <CustomerLoginNotice enabled unavailable={siteSettingsLoading || isMaintenance || isBackendOffline} trialPromotion={trialPromotion}/>}
+      {isDashboard && (settings?.login_notice?.enabled || settings?.has_public_coupons) &&
+        <CustomerLoginNotice enabled unavailable={siteSettingsLoading || isMaintenance || isBackendOffline} trialPromotion={trialPromotion}/>}
       <GuideCompanion authenticated={!!user} loading={isLoading || siteSettingsLoading} unavailable={isMaintenance || isBackendOffline} suppressDashboardWelcome={settings?.login_notice?.enabled===true} trialPromotion={trialPromotion}/>
       <Suspense fallback={<PageLoader />}>
       <Routes>
