@@ -75,6 +75,19 @@ it('shows once per real login and not after a remount/reload',async()=>{
 it('does not fetch or show while disabled',async()=>{
   show(false);await act(async()=>{});expect(fetchLoginNotice).not.toHaveBeenCalled();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+it('announces a newly available coupon after dismissal, once per login',async()=>{
+  show();
+  fireEvent.click(await screen.findByRole('button',{name:'Đóng lời chào'}));
+  const coupon={id:42,code:'NEW42',name:'Ưu đãi mới',discount_type:'percent' as const,discount_value:10,max_discount_vnd:null,min_order_vnd:0,ends_at:null,eligible_plan_ids:[1]};
+  vi.mocked(fetchLoginNotice).mockResolvedValue({success:true,notice:{...notice,coupons:[coupon]}});
+  fireEvent.focus(window);
+  await screen.findByText('NEW42');
+  fireEvent.click(screen.getByRole('button',{name:'Đóng lời chào'}));
+  vi.useFakeTimers();
+  fireEvent.focus(window);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(500);});
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
 it('waits for transactional/maintenance conditions to end',async()=>{
   const view=show(true,true);await act(async()=>{});expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   view.rerender(<MemoryRouter initialEntries={['/dashboard']}><ToastProvider><OverlayProvider><CustomerLoginNotice enabled unavailable={false}/></OverlayProvider></ToastProvider></MemoryRouter>);

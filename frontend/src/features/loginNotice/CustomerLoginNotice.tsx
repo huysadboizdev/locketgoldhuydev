@@ -18,7 +18,7 @@ import './loginNotice.css';
 
 export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{enabled:boolean;unavailable?:boolean;trialPromotion?:ProTrialStatus|null}) {
   const {user,isAuthenticated,isLoading,loginSessionId}=useAuth();
-  const {hasAuthToast}=useToast();const {hasBlockingDialog}=useOverlay();
+  const {hasAuthToast}=useToast();const {hasBlockingDialog,hasActiveOverlay}=useOverlay();
   const guide=usePurchaseGuide();const location=useLocation();const navigate=useNavigate();
   const [notice,setNotice]=useState<LoginNotice|null>(null);
   const [visible,setVisible]=useState(false);const [acting,setActing]=useState(false);
@@ -27,16 +27,16 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
   const lastChecked=useRef(0);
   const refreshRef=useRef<((initial?:boolean)=>Promise<void>)|null>(null);
   const generation=useRef(0);const visibleRef=useRef(false);visibleRef.current=visible;
-  const currentNotice=useRef(notice);currentNotice.current=notice;
   const userId=user?.id;
   const eligible=enabled && isAuthenticated && !isLoading && !!userId && !!loginSessionId && user?.role!=='admin';
   useEffect(()=>{
-    const ticket=++generation.current;
+    generation.current+=1;
     setNotice(null);setVisible(false);setActing(false);setError('');setCopiedCode(null);setDeadline(null);
-    if(!eligible || !userId || !loginSessionId || noticeSeen(userId,loginSessionId)) return;
+    if(!eligible || !userId || !loginSessionId) return;
     let loading=false;
-    const refresh=async(initial=false)=>{
-      if(loading || !initial && !visibleRef.current) return;
+    const refresh=async()=>{
+      if(loading) return;
+      const ticket=generation.current;
       loading=true;
       try {
         const response=await fetchLoginNotice();if(ticket!==generation.current) return;
@@ -48,14 +48,16 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
         const remaining=Number.isFinite(boundary)&&Number.isFinite(serverNow)?boundary-serverNow:null;
         setDeadline(remaining!==null?Date.now()+Math.max(0,remaining):null);
         if(remaining!==null && remaining<=0) {setNotice(null);return;}
-        if(!initial && next?.id!==currentNotice.current?.id) {setVisible(false);setNotice(null);return;}
+        if(!visibleRef.current && noticeSeen(userId,loginSessionId,noticeCoupons(next).map(c=>c.id))) {
+          setNotice(null);setDeadline(null);return;
+        }
         setNotice(next);
         if(!next) setVisible(false);
       }catch{/* A failed greeting must not block the dashboard or checkout. */}
       finally{loading=false;}
     };
     refreshRef.current=refresh;
-    void refresh(true);
+    void refresh();
     const timer=window.setInterval(()=>void refresh(),30000);
     const onFocus=()=>void refresh();window.addEventListener('focus',onFocus);
     return ()=>{generation.current+=1;refreshRef.current=null;clearInterval(timer);window.removeEventListener('focus',onFocus);};
@@ -73,11 +75,14 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
   const allowedRoute=location.pathname==='/dashboard' || location.pathname.startsWith('/dashboard/');
   const blocked=unavailable || hasAuthToast || hasBlockingDialog || busy || !allowedRoute;
   useEffect(()=>{
-    if(!eligible || !notice || visible || blocked || !userId || !loginSessionId) return;
+    if(!eligible || !notice || blocked || !userId || !loginSessionId) return;
+    const ids=noticeCoupons(notice).map(c=>c.id);
+    if(visible) {claimNotice(userId,loginSessionId,ids);return;}
+    if(hasActiveOverlay) return;
     if(Date.now()-lastChecked.current>2000) {void refreshRef.current?.(true);return;}
-    const timer=window.setTimeout(()=>{if((deadline===null || Date.now()<deadline) && claimNotice(userId,loginSessionId)) setVisible(true);},300);
+    const timer=window.setTimeout(()=>{if((deadline===null || Date.now()<deadline) && claimNotice(userId,loginSessionId,ids)) setVisible(true);},300);
     return ()=>clearTimeout(timer);
-  },[eligible,notice,visible,blocked,userId,loginSessionId,deadline]);
+  },[eligible,notice,visible,blocked,hasActiveOverlay,userId,loginSessionId,deadline]);
   const close=()=>{generation.current+=1;setVisible(false);setNotice(null);setDeadline(null);setActing(false);};
   const copy=async(coupon:LoginNoticeCoupon)=>{
     if(!noticeCoupons(notice).some(item=>item.id===coupon.id)) return;
@@ -118,10 +123,10 @@ export function CustomerLoginNotice({enabled,unavailable=false,trialPromotion}:{
       <header className="login-notice-header"><div className="login-notice-art" aria-hidden="true">
         {notice.theme?<img src={`/seasonal/${notice.theme}-icon.svg`} alt="" width="72" height="72"/>:renderPopupIcon(notice.icon)}
       </div><button type="button" className="login-notice-close" aria-label="Đóng lời chào" onClick={close}><X size={20}/></button>
-      <span className="login-notice-eyebrow">Một lời chào dành cho bạn</span><h2 id="login-notice-title">{notice.title}</h2></header>
+      <span className="login-notice-eyebrow">{coupons.length ? notice.title : 'Một lời chào dành cho bạn'}</span><h2 id="login-notice-title">{coupons.length ? `Bạn có ${coupons.length} mã giảm giá` : notice.title}</h2></header>
       <div className="login-notice-body"><p className="login-notice-message">{notice.message}</p>
-      <ProTrialOffer status={trialPromotion} onOpen={()=>{close();navigate(PRO_TRIAL_DESTINATION);}}/>
       <NoticeCouponCards coupons={coupons} copiedCode={copiedCode} acting={acting} onCopy={coupon=>void copy(coupon)} onChoose={(coupon,kind)=>void act(kind,coupon.id)}/>
+      <ProTrialOffer status={trialPromotion} onOpen={()=>{close();navigate(PRO_TRIAL_DESTINATION);}}/>
       {error&&<p role="alert" className="login-notice-error">{error}</p>}</div>
       <footer className="login-notice-footer">{!coupons.length&&notice.button_text&&notice.button_url&&<button type="button" onClick={()=>void act()} className="login-notice-primary"><ArrowRight size={18}/><span>{notice.button_text}</span></button>}
         <button type="button" className="login-notice-secondary" onClick={close}>Mình tự khám phá</button></footer>

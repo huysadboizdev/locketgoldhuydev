@@ -473,6 +473,23 @@ def public_coupon(shop, code, **changes):
         discount_value=10,show_on_catalog=True,**changes)
 
 
+def test_public_coupon_announced_even_without_a_greeting(notices):
+    s = notices
+    assert not s.settings.public_view()['has_public_coupons']
+    offer = public_coupon(s, 'FRESH', plan_ids=[pro(s)])
+    assert s.settings.public_view()['has_public_coupons']
+    notice = s.client.get('/api/me/login-notice', headers=s.headers).get_json()['notice']
+    assert [item['id'] for item in notice['coupons']] == [offer['id']]
+
+
+def test_ended_coupon_moves_to_paused_filter(notices):
+    s = notices
+    ended = coupon(s, ends_at=time.time() - 1)
+    items, _ = s.db.list_coupons(status_filter='inactive')
+    assert ended['id'] in [item['id'] for item in items]
+    assert not s.db.get_coupon_by_id(ended['id'])['is_active']
+
+
 def test_christmas_automatically_includes_public_pro_gold_and_netflix_read_only(notices):
     import sqlite3
     s=notices;key_products(s);pid=pro(s);now=at('2026-12-20T12:00:00+07:00')
@@ -512,11 +529,11 @@ def test_pinned_coupon_priority_dedup_and_public_coupons_ignore_pin_year(notices
     assert [c['id'] for c in next_year['coupons']]==([newest['id']] if private_pin else [newest['id'],pinned['id']])
 
 
-def test_automatic_coupons_obey_master_admin_preview_and_manual_boundaries(notices):
+def test_automatic_coupons_respect_greeting_admin_preview_and_manual_boundaries(notices):
     s=notices;pid=pro(s);now=at('2026-12-20T12:00:00+07:00');cfg=config(s)
     c=public_coupon(s,'PUBLIC',plan_ids=[pid],ends_at=now.timestamp()+7200)
     cfg['enabled']=False
-    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice'] is None
+    assert s.notices.resolve_notice(cfg,s.user,now=now)['notice']['id']=='coupons'
     cfg['enabled']=True
     assert s.notices.resolve_notice(cfg,{**s.user,'role':'admin'},now=now)['notice'] is None
     cfg['events']['christmas'].update(coupon_id=c['id'],coupon_year=2026)

@@ -94,6 +94,10 @@ def calculate_discount(
 def sweep_expired_reservations(conn, now: Optional[float] = None) -> int:
     """Sweep overdue reserved coupon redemptions and release them back to quota."""
     now_ts = time.time() if now is None else now
+    conn.execute(
+        "UPDATE coupons SET is_active=0, updated_at=? WHERE is_active=1 AND ends_at<=?",
+        (now_ts, now_ts),
+    )
     cur = conn.execute(
         """UPDATE coupon_redemptions
            SET status = 'released', released_at = ?
@@ -139,6 +143,9 @@ def validate_and_quote_coupon(
 
     coupon = dict(row)
 
+    if coupon['ends_at'] is not None and now_ts >= coupon['ends_at']:
+        return (False, None, None, "coupon_expired", "Mã giảm giá đã hết hạn sử dụng.")
+
     # 2. Check active flag
     if not coupon.get("is_active"):
         return (False, None, None, "coupon_inactive", "Mã giảm giá hiện đang bị vô hiệu hóa.")
@@ -147,10 +154,6 @@ def validate_and_quote_coupon(
     starts_at = coupon.get("starts_at")
     if starts_at is not None and now_ts < starts_at:
         return (False, None, None, "coupon_not_started", "Mã giảm giá chưa đến thời gian áp dụng.")
-
-    ends_at = coupon.get("ends_at")
-    if ends_at is not None and now_ts > ends_at:
-        return (False, None, None, "coupon_expired", "Mã giảm giá đã hết hạn sử dụng.")
 
     # Explicit product targets never inherit legacy all-activation-plan scope.
     rules = conn.execute("SELECT plan_id FROM coupon_plan_rules WHERE coupon_id=?", (coupon["id"],)).fetchall()

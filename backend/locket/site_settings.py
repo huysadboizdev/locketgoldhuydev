@@ -532,7 +532,14 @@ def public_view():
     popup_public = dict(popup)
     popup_public["active"] = is_popup_active(popup)
     login_notice=get_login_notice()
+    now = time.time()
+    public_coupon = db.get_conn().execute(
+        """SELECT 1 FROM coupons WHERE show_on_catalog=1 AND is_active=1
+           AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>?) LIMIT 1""",
+        (now, now),
+    ).fetchone()
     return {
+        "has_public_coupons": public_coupon is not None,
         "login_notice": {"enabled":login_notice["enabled"],"revision":login_notice["revision"]},
         "popup": popup_public,
         "maintenance": get_maintenance(),

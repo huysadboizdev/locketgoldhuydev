@@ -166,6 +166,7 @@ export interface ValidateCouponResponse {
 
 export interface SiteSettingsResponse {
   login_notice?: {enabled:boolean;revision:number};
+  has_public_coupons?: boolean;
   seasonal?: import('../features/seasonal/types').SeasonalSettings;
   success: boolean;
   maintenance: MaintenanceConfig;

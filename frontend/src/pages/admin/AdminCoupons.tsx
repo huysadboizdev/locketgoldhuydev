@@ -165,6 +165,14 @@ export const AdminCoupons: React.FC = () => {
   useAdminRefresh(loadCoupons);
 
   useEffect(() => {
+    const deadlines = coupons.flatMap(coupon => coupon.is_active && coupon.ends_at != null ? [coupon.ends_at * 1000] : []);
+    if (!deadlines.length) return;
+    const delay = Math.max(1000, Math.min(...deadlines) - Date.now() + 100);
+    const timer = window.setTimeout(loadCoupons, Math.min(delay, 2_147_000_000));
+    return () => window.clearTimeout(timer);
+  }, [coupons, loadCoupons]);
+
+  useEffect(() => {
     loadCoupons();
   }, [loadCoupons]);
 
@@ -508,8 +516,10 @@ export const AdminCoupons: React.FC = () => {
               ) : (
                 coupons.map((coupon) => {
                   const isPercent = coupon.discount_type === 'percent';
-                  const isExhausted = Boolean(coupon.is_exhausted);
-                  const isCurrentlyActive = Boolean(coupon.is_active);
+                  const hasEnded = coupon.ends_at != null && coupon.ends_at * 1000 <= Date.now();
+                  const isExhausted = !hasEnded && Boolean(coupon.is_exhausted);
+                  const isCurrentlyActive = !hasEnded && Boolean(coupon.is_active);
+                  const hasHistory = Boolean(coupon.reserved_count || coupon.redeemed_count || coupon.released_count);
 
                   return (
                     <tr key={coupon.id} className="hover:bg-zinc-800/30 transition-colors">
@@ -608,6 +618,7 @@ export const AdminCoupons: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleToggleActive(coupon)}
+                          disabled={hasEnded}
                           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold border transition ${
                             isExhausted
                               ? 'bg-zinc-800 text-zinc-400 border-zinc-700'
@@ -615,7 +626,7 @@ export const AdminCoupons: React.FC = () => {
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
                               : 'bg-rose-500/10 text-rose-400 border-rose-500/20 hover:bg-rose-500/20'
                           }`}
-                          title="Bấm để bật / tắt mã"
+                          title={hasEnded ? 'Mã đã hết hạn. Chỉnh sửa thời gian kết thúc để kích hoạt lại.' : 'Bấm để bật / tắt mã'}
                         >
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${
@@ -659,13 +670,21 @@ export const AdminCoupons: React.FC = () => {
 
                           <button
                             type="button"
+                            disabled={hasHistory}
+                            aria-describedby={hasHistory ? `coupon-delete-reason-${coupon.id}` : undefined}
                             onClick={() => { setError(null); setDeleteTarget(coupon); }}
-                            className="rounded-lg p-2 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400 transition"
+                            className="rounded-lg p-2 text-zinc-400 enabled:hover:bg-rose-500/10 enabled:hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40 transition"
                             title="Xóa mã"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
+                        {hasHistory && (
+                          <p id={`coupon-delete-reason-${coupon.id}`} className="mt-1 text-[11px] text-zinc-400">
+                            Mã có lịch sử giữ chỗ hoặc sử dụng nên không thể xóa.
+                            {isCurrentlyActive && ' Bấm vào trạng thái để tạm dừng mã.'}
+                          </p>
+                        )}
                       </td>
                     </tr>
                   );
@@ -902,7 +921,7 @@ export const AdminCoupons: React.FC = () => {
           <div>
             <label className="mb-3 flex min-h-11 items-center gap-2 font-bold text-amber-300"><input type="checkbox" checked={formShowOnCatalog}
               onChange={event=>{setFormShowOnCatalog(event.target.checked);if(event.target.checked)setFormUsageLimitPerUser('1');}}/>Hiện mã ngay tại gói được chọn</label>
-            {formShowOnCatalog && <p className="mb-3 text-[11px] text-zinc-400">Khách đủ điều kiện thấy mã tại gói. Mỗi tài khoản chỉ dùng mỗi mã một lần trên toàn bộ các gói được chọn.</p>}
+            {formShowOnCatalog && <p className="mb-3 text-[11px] text-zinc-400">Khi mã có hiệu lực, khách đủ điều kiện sẽ thấy mã trong pop-up và tại gói. Mỗi tài khoản chỉ dùng mã một lần trên toàn bộ các gói được chọn.</p>}
             <label className="block font-bold text-zinc-300 mb-1">
               Chọn riêng gói áp dụng
             </label>

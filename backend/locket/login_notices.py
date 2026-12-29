@@ -186,8 +186,8 @@ def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=Non
     now=current_time() if now is None else now.astimezone(seasonal.VN)
     metadata={'success':True,'server_now':now.isoformat()}
     preview=preview_scene is not None
-    if not preview and (not config['enabled'] or user.get('role')=='admin'):
-        return {**metadata,'notice':None,'reason':'disabled' if not config['enabled'] else 'admin'}
+    if not preview and user.get('role')=='admin':
+        return {**metadata,'notice':None,'reason':'admin'}
     if preview and preview_scene not in (*seasonal.EVENT_IDS,'ordinary','manual'):
         raise ValueError('Chế độ xem thử không hợp lệ.')
     if coupon_scenario not in (None,'eligible','unavailable'):
@@ -203,7 +203,7 @@ def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=Non
         if preview_scene=='manual':candidates=[('manual',manual,None,manual['end_at'],None)]
         elif preview_scene=='ordinary':candidates=[('ordinary',config['ordinary'],None,None,None)]
         else:candidates=[(preview_scene,config['events'][preview_scene],preview_scene,None,config['events'][preview_scene]['coupon_year'] or now.year)]
-    else:
+    elif config['enabled']:
         if manual['enabled'] and (not manual['start_at'] or _date(manual['start_at'],'start_at')<=now) and (not manual['end_at'] or now<_date(manual['end_at'],'end_at')):
             candidates.append(('manual',manual,None,manual['end_at'],None))
         if theme:
@@ -217,10 +217,16 @@ def resolve_notice(config,user,*,now=None,preview_scene=None,coupon_scenario=Non
     # selected greeting's pinned coupon year. Keep newest first after the pin.
     public_offers=[]
     if coupon_scenario!='unavailable':
-        for row in db.get_conn().execute('SELECT id FROM coupons WHERE show_on_catalog=1 ORDER BY id DESC').fetchall():
+        for row in db.get_conn().execute(
+            '''SELECT id FROM coupons WHERE show_on_catalog=1 AND is_active=1
+               AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>?)
+               ORDER BY id DESC''', (now.timestamp(), now.timestamp())).fetchall():
             offer=_offer({'coupon_id':row['id'],'coupon_year':None},user,now)
             if offer is not None:
                 public_offers.append(offer)
+    if public_offers and not preview:
+        candidates.append(('coupons', _template('Mã giảm giá dành cho bạn',
+            'Chọn mã để xem gói có thể áp dụng.', icon='gift'), None, None, None))
     for key,template,event,until,year in candidates:
         if not template['enabled'] and not preview:
             continue
